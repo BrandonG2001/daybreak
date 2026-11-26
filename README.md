@@ -1,0 +1,113 @@
+# Morning Report
+
+An audio and visual morning briefing, written in Rust. A desktop window shows
+each section as a card, and your system's text-to-speech voice reads the
+report aloud, highlighting each card as it is spoken. Use the **Read aloud** /
+**Stop** button to replay or silence it, and **Refresh** to fetch fresh data.
+
+**Sections:** greeting · today's date · current weather · news headlines · quote of the day ·
+word of the day · major stock indices (S&P 500, Dow Jones, Nasdaq, Russell 2000)
+
+## Usage
+
+```sh
+cargo run --release                                   # auto-detect location, imperial units
+cargo run --release -- --name Brandon --city "Dallas, Texas"
+cargo run --release -- --headlines 3                 # number of headlines (1-10, default 4)
+cargo run --release -- --news-feed https://feeds.npr.org/1001/rss.xml
+cargo run --release -- --units metric --no-autoplay  # wait for the Read aloud button
+cargo run --release -- --no-audio                     # visual only
+cargo run --release -- --theme dark-blue              # dark, light, dark-blue, gray
+cargo run -- --help                                   # see note below
+```
+
+Every option can also be set with an environment variable:
+
+| Option          | Env var                      | Default               |
+|-----------------|------------------------------|-----------------------|
+| `--name`        | `MORNING_REPORT_NAME`        | none                  |
+| `--city`        | `MORNING_REPORT_CITY`        | detected from IP      |
+| `--units`       | `MORNING_REPORT_UNITS`       | `imperial`            |
+| `--headlines`   | `MORNING_REPORT_HEADLINES`   | `4` (range 1-10)      |
+| `--news-feed`   | `MORNING_REPORT_NEWS_FEED`   | Google News top stories |
+| `--theme`       | `MORNING_REPORT_THEME`       | `dark`                |
+| `--no-audio`    | `MORNING_REPORT_NO_AUDIO`    | audio on              |
+| `--no-autoplay` | `MORNING_REPORT_NO_AUTOPLAY` | reads aloud on launch |
+
+Variables can also be placed in a `.env` file in the directory the app is
+launched from (it is git-ignored), for example:
+
+```sh
+MORNING_REPORT_NAME=Brandon
+MORNING_REPORT_CITY="Dallas, Texas"
+MORNING_REPORT_THEME=gray
+```
+
+> **Windows note:** release builds hide the console window, so `--help` and
+> argument errors are only visible from a debug build (`cargo run -- --help`).
+> Environment variables are the easiest way to configure a release build
+> launched from a shortcut or Task Scheduler.
+
+## Data sources (all free, no API keys)
+
+| Section  | Source                                         | If it fails                |
+|----------|------------------------------------------------|----------------------------|
+| Weather  | Open-Meteo (forecast + geocoding)              | Shows "Unavailable"        |
+| Location | ipapi.co, then ip-api.com (when no `--city`)   | Shows "Unavailable"        |
+| News     | RSS 2.0 feed (Google News by default)          | Shows "Unavailable"        |
+| Quote    | ZenQuotes                                      | Built-in quote list        |
+| Word     | Built-in list (`src/word.rs`)                  | n/a, works offline         |
+| Markets  | Yahoo Finance chart endpoint (unofficial)      | Per-index "unavailable"    |
+
+## Project layout
+
+```
+src/
+  main.rs      entry point: parse options → open the window
+  cli.rs       command-line options
+  error.rs     shared ReportError type
+  http.rs      shared HTTP client (timeout, user-agent)
+  report.rs    gathers all sections in parallel; spoken text per section
+  gui.rs       the window (eframe/egui): header bar, cards, buttons
+  speech.rs    background text-to-speech thread (play / stop / progress events)
+  theme.rs     Dark / Light / Dark Blue / Gray color themes
+  greeting.rs  date.rs  weather.rs  news.rs  quote.rs  word.rs  stocks.rs   one module per section
+```
+
+`build.rs` embeds `assets/icon.ico` into Windows executables; `assets/icon.png`
+is the window icon on every platform.
+
+To customize: add words to `WORDS` in `src/word.rs`, change tracked indices
+in `INDICES` in `src/stocks.rs`, or add offline quotes to `FALLBACK_QUOTES`
+in `src/quote.rs`.
+
+Any RSS 2.0 feed works for headlines (e.g. NPR `https://feeds.npr.org/1001/rss.xml`,
+BBC `https://feeds.bbci.co.uk/news/rss.xml`); Atom feeds are not supported. Click a
+headline in the window to open the article in your browser. Google News' feed terms
+permit personal, non-commercial use.
+
+## Testing
+
+```sh
+cargo test
+```
+
+## Audio requirements
+
+- **Windows / macOS:** works out of the box with the built-in voices.
+- **Linux:** requires `speech-dispatcher` (e.g. `sudo apt install speech-dispatcher libspeechd-dev`)
+  and `clang` to build. Without it, the report still runs, but only visually.
+
+## GUI notes
+
+The window uses [egui](https://github.com/emilk/egui) with its OpenGL renderer.
+It starts in the dark theme; pick Light, Dark Blue, or Gray from the header bar
+or with `--theme`. Zoom with Ctrl+scroll wheel (or Ctrl+Plus / Ctrl+Minus,
+Ctrl+0 to reset). egui is *immediate mode*: the
+whole window is redrawn from app state each frame, so to change the layout
+just edit the `draw_*` functions in `src/gui.rs`.
+
+## License
+
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or
+[MIT License](LICENSE-MIT), at your option.

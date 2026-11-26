@@ -1,0 +1,41 @@
+[package]
+name = "morning_report"
+version = "0.1.0"
+edition = "2024"
+description = "An audio and visual morning report: greeting, date, weather, news, quote, word of the day, and market indices."
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+
+[dependencies]
+# Date and time handling (local time zone, formatting).
+chrono = "0.4"
+# Command-line argument parsing; "env" lets options fall back to environment variables.
+clap = { version = "4", features = ["derive", "env"] }
+# Native GUI window (eframe = window/app framework, egui = the widgets).
+# Uses the OpenGL ("glow") renderer instead of the default wgpu renderer:
+# it is lighter, builds faster, and avoids a DirectX 12 dependency conflict
+# in wgpu 0.37 on Windows.
+eframe = { version = "0.37", default-features = false, features = [
+    "accesskit",     # screen-reader support
+    "default_fonts", # bundled fonts, including emoji/symbols used in the UI
+    "glow",          # OpenGL renderer
+    "links",         # open clicked hyperlinks (news headlines) in the browser
+    "wayland",       # Linux display servers
+    "x11",
+] }
+# Blocking HTTP client for the web APIs (weather, news, quotes, markets).
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+# RSS feed parsing for news headlines.
+rss = { version = "2", default-features = false }
+# Deserializing JSON API responses into Rust structs.
+serde = { version = "1", features = ["derive"] }
+# Loads MORNING_REPORT_* settings from an optional .env file.
+dotenvy = "0.15"
+# Ergonomic custom error type.
+thiserror = "2"
+# Cross-platform text-to-speech (SAPI/WinRT on Windows, AVFoundation on macOS, speech-dispatcher on Linux).
+tts = "0.26"
+
+[build-dependencies]
+# Embeds assets/icon.ico into Windows executables (no-op for other targets).
+winresource = "0.1"

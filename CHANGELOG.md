@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-26
+
+### Added
+
+- Desktop window (eframe/egui) showing greeting, date, weather, news headlines,
+  quote of the day, word of the day, and four major stock indices as cards.
+- Text-to-speech reading of the report, highlighting each card as it is read.
+- Weather from Open-Meteo with IP-based location fallback; news from any RSS 2.0
+  feed; quotes from ZenQuotes with an offline fallback; markets from Yahoo Finance.
+- Command-line options with `MORNING_REPORT_*` environment-variable fallbacks,
+  also loadable from a `.env` file.
+- Color themes: Dark (default), Light, Dark Blue, and Gray, selectable with
+  `--theme` or from the header bar.
+- Ctrl+scroll-wheel zoom (50% to 300%).
+- Application icon, embedded in Windows executables and used as the window icon.
+- Dual MIT / Apache-2.0 license.
