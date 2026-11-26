@@ -1,9 +1,9 @@
-//! # Morning Report
+//! # Daybreak
 //!
 //! Entry point. The program runs in three phases:
 //!
 //! 1. **Parse options** ([`cli::Args`]) - name, city, units, headlines, audio.
-//! 2. **Open the window** ([`gui::MorningReportApp`]) - which immediately
+//! 2. **Open the window** ([`gui::DaybreakApp`]) - which immediately
 //!    starts gathering weather, news, quote, and market data in the background.
 //! 3. **Present** - each section is shown as a card, and (unless disabled)
 //!    the report is read aloud, highlighting each card as it is spoken.
@@ -53,7 +53,7 @@ use eframe::egui;
 
 use crate::cli::Args;
 use crate::error::{ReportError, Result};
-use crate::gui::{APP_TITLE, AppSettings, MorningReportApp};
+use crate::gui::{APP_TITLE, AppSettings, DaybreakApp};
 use crate::report::ReportOptions;
 
 /// Window icon, embedded in the binary at compile time (`include_bytes!`
@@ -77,7 +77,7 @@ const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 /// Invalid command-line arguments cause clap to print usage and exit with
 /// status 2.
 fn main() -> ExitCode {
-    // Load `MORNING_REPORT_*` variables from `.env` before clap reads the
+    // Load `DAYBREAK_*` variables from `.env` before clap reads the
     // environment. A missing file is normal; any other problem is reported
     // but not fatal, since every option has a default.
     if let Err(e) = dotenvy::dotenv()
@@ -96,7 +96,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// Opens the Morning Report window and runs it until it is closed.
+/// Opens the Daybreak window and runs it until it is closed.
 ///
 /// # Arguments
 ///
@@ -147,11 +147,7 @@ fn run(args: Args) -> Result<()> {
     eframe::run_native(
         APP_TITLE,
         native_options,
-        Box::new(move |cc| {
-            Ok(Box::new(MorningReportApp::new(
-                cc, client, options, settings,
-            )))
-        }),
+        Box::new(move |cc| Ok(Box::new(DaybreakApp::new(cc, client, options, settings)))),
     )
     .map_err(|e| ReportError::Gui(e.to_string()))
 }

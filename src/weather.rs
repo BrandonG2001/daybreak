@@ -3,7 +3,7 @@
 //! Data comes from [Open-Meteo](https://open-meteo.com/), which is free and
 //! needs no API key. The user's location is resolved in one of two ways:
 //!
-//! 1. If a city was provided (`--city` or `MORNING_REPORT_CITY`), it is looked
+//! 1. If a city was provided (`--city` or `DAYBREAK_CITY`), it is looked
 //!    up with Open-Meteo's geocoding API.
 //! 2. Otherwise the location is estimated from the machine's public IP address
 //!    (ipapi.co first, then ip-api.com as a backup).

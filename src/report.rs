@@ -1,4 +1,4 @@
-//! Assembles every section of the Morning Report.
+//! Assembles every section of the morning report.
 //!
 //! [`MorningReport::gather`] fetches all network data in parallel (weather,
 //! news, quote, and markets at the same time), so the total wait is roughly the

@@ -1,6 +1,6 @@
-# Morning Report
+# Daybreak
 
-An audio and visual morning briefing, written in Rust. A desktop window shows
+Daybreak is an audio and visual morning briefing, written in Rust. A desktop window shows
 each section as a card, and your system's text-to-speech voice reads the
 report aloud, highlighting each card as it is spoken. Use the **Read aloud** /
 **Stop** button to replay or silence it, and **Refresh** to fetch fresh data.
@@ -25,22 +25,22 @@ Every option can also be set with an environment variable:
 
 | Option          | Env var                      | Default               |
 |-----------------|------------------------------|-----------------------|
-| `--name`        | `MORNING_REPORT_NAME`        | none                  |
-| `--city`        | `MORNING_REPORT_CITY`        | detected from IP      |
-| `--units`       | `MORNING_REPORT_UNITS`       | `imperial`            |
-| `--headlines`   | `MORNING_REPORT_HEADLINES`   | `4` (range 1-10)      |
-| `--news-feed`   | `MORNING_REPORT_NEWS_FEED`   | Google News top stories |
-| `--theme`       | `MORNING_REPORT_THEME`       | `dark`                |
-| `--no-audio`    | `MORNING_REPORT_NO_AUDIO`    | audio on              |
-| `--no-autoplay` | `MORNING_REPORT_NO_AUTOPLAY` | reads aloud on launch |
+| `--name`        | `DAYBREAK_NAME`        | none                  |
+| `--city`        | `DAYBREAK_CITY`        | detected from IP      |
+| `--units`       | `DAYBREAK_UNITS`       | `imperial`            |
+| `--headlines`   | `DAYBREAK_HEADLINES`   | `4` (range 1-10)      |
+| `--news-feed`   | `DAYBREAK_NEWS_FEED`   | Google News top stories |
+| `--theme`       | `DAYBREAK_THEME`       | `dark`                |
+| `--no-audio`    | `DAYBREAK_NO_AUDIO`    | audio on              |
+| `--no-autoplay` | `DAYBREAK_NO_AUTOPLAY` | reads aloud on launch |
 
 Variables can also be placed in a `.env` file in the directory the app is
 launched from (it is git-ignored), for example:
 
 ```sh
-MORNING_REPORT_NAME=Brandon
-MORNING_REPORT_CITY="Dallas, Texas"
-MORNING_REPORT_THEME=gray
+DAYBREAK_NAME=Brandon
+DAYBREAK_CITY="Dallas, Texas"
+DAYBREAK_THEME=gray
 ```
 
 > **Windows note:** release builds hide the console window, so `--help` and

@@ -1,4 +1,4 @@
-//! Error types shared by every part of the Morning Report.
+//! Error types shared by every part of Daybreak.
 //!
 //! All fallible functions in this crate return [`Result<T>`], which is an alias
 //! for `std::result::Result<T, ReportError>`. Keeping a single error enum makes
@@ -6,7 +6,7 @@
 
 use thiserror::Error;
 
-/// Every error the Morning Report can produce.
+/// Every error Daybreak can produce.
 ///
 /// Most sections of the report are fetched independently, so an error in one
 /// section (for example, the weather service being down) is displayed in that

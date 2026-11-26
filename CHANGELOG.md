@@ -15,7 +15,7 @@ All notable changes to this project are documented here. The format follows
 - Text-to-speech reading of the report, highlighting each card as it is read.
 - Weather from Open-Meteo with IP-based location fallback; news from any RSS 2.0
   feed; quotes from ZenQuotes with an offline fallback; markets from Yahoo Finance.
-- Command-line options with `MORNING_REPORT_*` environment-variable fallbacks,
+- Command-line options with `DAYBREAK_*` environment-variable fallbacks,
   also loadable from a `.env` file.
 - Color themes: Dark (default), Light, Dark Blue, and Gray, selectable with
   `--theme` or from the header bar.

@@ -19,7 +19,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Some services (notably Yahoo Finance) reject requests that have no
 /// browser-like User-Agent, so we send a common one plus our own app name.
 const USER_AGENT: &str = concat!(
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) MorningReport/",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Daybreak/",
     env!("CARGO_PKG_VERSION")
 );
 

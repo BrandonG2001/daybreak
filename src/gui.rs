@@ -3,7 +3,7 @@
 //! ## How egui works (quick primer)
 //!
 //! egui is an *immediate-mode* GUI: instead of building widgets once and
-//! wiring up callbacks, [`MorningReportApp::ui`] redraws the whole window from
+//! wiring up callbacks, [`DaybreakApp::ui`] redraws the whole window from
 //! the current app state every frame. A button is just
 //! `if ui.button("Refresh").clicked() { ... }`. egui only redraws when
 //! something changes (mouse movement, or a background thread calling
@@ -13,7 +13,7 @@
 //!
 //! ```text
 //! ┌──────────────────────────────────────────────┐
-//! │ Morning Report        [Read aloud] [Refresh] │  ← header bar
+//! │ Daybreak              [Read aloud] [Refresh] │  ← header bar
 //! ├──────────────────────────────────────────────┤
 //! │  Greeting + date      (hero card)            │
 //! │  Weather              (card)                 │
@@ -28,7 +28,7 @@
 //!
 //! ## Background work
 //!
-//! * Data is gathered on a worker thread ([`MorningReportApp::start_loading`])
+//! * Data is gathered on a worker thread ([`DaybreakApp::start_loading`])
 //!   and handed back through a channel, so the window never freezes.
 //! * Speech runs on its own thread (see [`crate::speech`]).
 
@@ -48,7 +48,7 @@ use crate::stocks::format_with_commas;
 use crate::theme::Theme;
 
 /// Window title.
-pub const APP_TITLE: &str = "Morning Report";
+pub const APP_TITLE: &str = "Daybreak";
 
 /// Widest the card column grows on large windows, so lines stay readable.
 const MAX_CONTENT_WIDTH: f32 = 720.0;
@@ -81,7 +81,7 @@ enum LoadState {
 }
 
 /// The application state that persists between frames.
-pub struct MorningReportApp {
+pub struct DaybreakApp {
     /// Shared HTTP client, cloned (cheaply) into each loading thread.
     client: Client,
     /// User preferences (name, city, units).
@@ -100,7 +100,7 @@ pub struct MorningReportApp {
     theme: Theme,
 }
 
-impl MorningReportApp {
+impl DaybreakApp {
     /// Creates the app and immediately starts loading the report.
     ///
     /// # Arguments
@@ -112,7 +112,7 @@ impl MorningReportApp {
     ///
     /// # Returns
     ///
-    /// The initialized [`MorningReportApp`].
+    /// The initialized [`DaybreakApp`].
     ///
     /// # Errors
     ///
@@ -298,7 +298,7 @@ impl MorningReportApp {
     }
 }
 
-impl eframe::App for MorningReportApp {
+impl eframe::App for DaybreakApp {
     /// Draws one frame of the window.
     ///
     /// # Arguments
@@ -350,7 +350,7 @@ impl eframe::App for MorningReportApp {
 // Header bar
 // ---------------------------------------------------------------------------
 
-impl MorningReportApp {
+impl DaybreakApp {
     /// Draws the header: title on the left, controls and status on the right.
     ///
     /// # Arguments
@@ -369,7 +369,7 @@ impl MorningReportApp {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Morning Report")
+                RichText::new(APP_TITLE)
                     .size(20.0)
                     .strong()
                     .color(accent(ui)),

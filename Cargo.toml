@@ -1,5 +1,5 @@
 [package]
-name = "morning_report"
+name = "daybreak"
 version = "0.1.0"
 edition = "2024"
 description = "An audio and visual morning report: greeting, date, weather, news, quote, word of the day, and market indices."
@@ -29,7 +29,7 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 rss = { version = "2", default-features = false }
 # Deserializing JSON API responses into Rust structs.
 serde = { version = "1", features = ["derive"] }
-# Loads MORNING_REPORT_* settings from an optional .env file.
+# Loads DAYBREAK_* settings from an optional .env file.
 dotenvy = "0.15"
 # Ergonomic custom error type.
 thiserror = "2"
