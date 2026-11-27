@@ -12,6 +12,7 @@
 //! * [`forecast`] - current conditions and today's forecast.
 
 use clap::ValueEnum;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 use crate::http::WebClient;
@@ -24,7 +25,7 @@ pub use forecast::{describe_weather_code, fetch_weather, parse_forecast};
 pub use location::{Location, resolve_location};
 
 /// Measurement system used for temperatures and wind speed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 pub enum Units {
     /// Fahrenheit and miles per hour.
     Imperial,
@@ -95,7 +96,8 @@ impl Units {
 }
 
 /// Current conditions plus today's forecast for one location.
-#[derive(Debug, Clone)]
+// Serialize/Deserialize let the last good copy be saved to disk (see `crate::cache`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Weather {
     /// Where this weather is for.
     pub location: Location,
@@ -109,8 +111,8 @@ pub struct Weather {
     pub humidity: f64,
     /// Wind speed at 10 meters.
     pub wind_speed: f64,
-    /// Plain-English description of the sky, e.g. "Partly cloudy".
-    pub condition: &'static str,
+    /// WMO weather code for the sky; see [`Self::condition`] for its description.
+    pub weather_code: u16,
     /// Today's forecast high.
     pub high: f64,
     /// Today's forecast low.
@@ -120,6 +122,23 @@ pub struct Weather {
 }
 
 impl Weather {
+    /// Plain-English description of the sky.
+    ///
+    /// # Arguments
+    ///
+    /// * `self` - The weather data.
+    ///
+    /// # Returns
+    ///
+    /// Text such as `"Partly cloudy"` (see [`describe_weather_code`]).
+    ///
+    /// # Errors
+    ///
+    /// None; this function cannot fail.
+    pub fn condition(&self) -> &'static str {
+        describe_weather_code(self.weather_code)
+    }
+
     /// Builds the sentence the text-to-speech engine reads for this section.
     ///
     /// Temperatures are rounded to whole degrees because "sixty-two point
@@ -142,7 +161,7 @@ impl Weather {
              Today's high is {:.0} with a low of {:.0}.",
             self.location.name,
             self.temperature,
-            self.condition.to_lowercase(),
+            self.condition().to_lowercase(),
             self.feels_like,
             self.high,
             self.low,
@@ -194,7 +213,7 @@ mod tests {
             feels_like: 60.2,
             humidity: 50.0,
             wind_speed: 5.0,
-            condition: "Partly cloudy",
+            weather_code: 2, // Partly cloudy
             high: 75.0,
             low: 55.0,
             precip_chance: None,

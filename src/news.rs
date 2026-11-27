@@ -12,6 +12,7 @@
 //! (Atom feeds are not supported.)
 
 use chrono::{DateTime, Local};
+use serde::{Deserialize, Serialize};
 
 use crate::error::{ReportError, Result};
 use crate::http::WebClient;
@@ -26,7 +27,8 @@ pub const DEFAULT_HEADLINE_COUNT: usize = 4;
 pub const MAX_HEADLINE_COUNT: usize = 10;
 
 /// One news headline.
-#[derive(Debug, Clone)]
+// Serialize/Deserialize let the last good copy be saved to disk (see `crate::cache`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Headline {
     /// The headline text, with any trailing " - Source" suffix removed.
     pub title: String,
@@ -39,7 +41,8 @@ pub struct Headline {
 }
 
 /// A set of headlines from one feed.
-#[derive(Debug, Clone)]
+// Serialize/Deserialize let the last good copy be saved to disk (see `crate::cache`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct News {
     /// The feed's own name, e.g. "Top stories - Google News".
     pub feed_title: String,
@@ -99,7 +102,7 @@ impl News {
 /// * [`ReportError::UnexpectedResponse`] if the response isn't valid RSS, or
 ///   contains no items with a title.
 pub fn fetch_headlines(client: &WebClient, feed_url: &str, count: usize) -> Result<News> {
-    let body = client.get(feed_url).send()?.error_for_status()?.bytes()?;
+    let body = client.get_bytes(feed_url, &[])?;
     parse_feed(&body, count)
 }
 

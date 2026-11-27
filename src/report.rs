@@ -8,7 +8,7 @@
 
 use std::thread;
 
-use chrono::{DateTime, Local, Timelike};
+use chrono::{DateTime, Days, Local, Timelike};
 
 use crate::date::DateInfo;
 use crate::error::{ReportError, Result};
@@ -114,6 +114,9 @@ pub struct MorningReport {
     pub word: &'static Word,
     /// One entry per market index, each with its quote or error.
     pub markets: Vec<(MarketIndex, Result<IndexQuote>)>,
+    /// Sections showing a saved copy because the live fetch failed, with the
+    /// time each copy was saved (filled in by [`crate::cache::ReportCache`]).
+    pub saved: Vec<(Section, DateTime<Local>)>,
 }
 
 impl MorningReport {
@@ -178,7 +181,29 @@ impl MorningReport {
             quote,
             word: word::word_of_the_day(today),
             markets,
+            saved: Vec::new(),
         }
+    }
+
+    /// When the saved copy shown for `section` was saved, if it is one.
+    ///
+    /// # Arguments
+    ///
+    /// * `self` - The report.
+    /// * `section` - The section to check.
+    ///
+    /// # Returns
+    ///
+    /// `Some(time)` if the section shows saved data, `None` if it is live.
+    ///
+    /// # Errors
+    ///
+    /// None; this function cannot fail.
+    pub fn saved_at(&self, section: Section) -> Option<DateTime<Local>> {
+        self.saved
+            .iter()
+            .find(|(saved_section, _)| *saved_section == section)
+            .map(|&(_, time)| time)
     }
 
     /// Produces the text to read aloud for one section.
@@ -191,12 +216,38 @@ impl MorningReport {
     /// # Returns
     ///
     /// Natural-sounding sentences for the text-to-speech engine. Failed
-    /// sections produce a short apology instead of technical error details.
+    /// sections produce a short apology instead of technical error details,
+    /// and saved copies say when they are from before anything else.
     ///
     /// # Errors
     ///
     /// None; this function cannot fail.
     pub fn speech_for(&self, section: Section) -> String {
+        let live = self.live_speech_for(section);
+        match self.saved_at(section) {
+            Some(saved) => format!(
+                "I'm offline, so this was saved {}. {live}",
+                saved_when(saved, self.generated_at)
+            ),
+            None => live,
+        }
+    }
+
+    /// The spoken text for one section, ignoring whether it is a saved copy.
+    ///
+    /// # Arguments
+    ///
+    /// * `self` - The report.
+    /// * `section` - Which section to describe.
+    ///
+    /// # Returns
+    ///
+    /// See [`Self::speech_for`].
+    ///
+    /// # Errors
+    ///
+    /// None; this function cannot fail.
+    fn live_speech_for(&self, section: Section) -> String {
         match section {
             Section::Greeting => format!("{} Here is your morning report.", self.greeting),
             Section::Date => self.date.spoken(),
@@ -241,6 +292,44 @@ impl MorningReport {
         } else {
             format!("In the markets. {}", sentences.join(" "))
         }
+    }
+}
+
+/// Describes when a saved copy is from, relative to `now`.
+///
+/// # Arguments
+///
+/// * `saved` - When the copy was saved.
+/// * `now` - The current time.
+///
+/// # Returns
+///
+/// `"at 8:02 AM"` for today, `"yesterday at 8:02 AM"`, or
+/// `"on Monday, November 23 at 8:02 AM"` for anything older.
+///
+/// # Errors
+///
+/// None; this function cannot fail.
+///
+/// # Examples
+///
+/// ```
+/// use chrono::{Local, TimeZone};
+/// use daybreak::report::saved_when;
+///
+/// let now = Local.with_ymd_and_hms(2026, 11, 27, 9, 0, 0).unwrap();
+/// let saved = Local.with_ymd_and_hms(2026, 11, 26, 8, 2, 0).unwrap();
+/// assert_eq!(saved_when(saved, now), "yesterday at 8:02 AM");
+/// ```
+pub fn saved_when(saved: DateTime<Local>, now: DateTime<Local>) -> String {
+    let time = saved.format("%-I:%M %p");
+    let (saved_day, today) = (saved.date_naive(), now.date_naive());
+    if saved_day == today {
+        format!("at {time}")
+    } else if today.checked_sub_days(Days::new(1)) == Some(saved_day) {
+        format!("yesterday at {time}")
+    } else {
+        format!("on {} at {time}", saved.format("%A, %B %-d"))
     }
 }
 

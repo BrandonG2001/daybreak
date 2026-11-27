@@ -52,12 +52,20 @@ DAYBREAK_THEME=gray
 
 | Section  | Source                                         | If it fails                |
 |----------|------------------------------------------------|----------------------------|
-| Weather  | Open-Meteo (forecast + geocoding)              | Shows "Unavailable"        |
-| Location | ipapi.co, then ipwho.is (when no `--city`)     | Shows "Unavailable"        |
-| News     | RSS 2.0 feed (Google News by default)          | Shows "Unavailable"        |
+| Weather  | Open-Meteo (forecast + geocoding)              | Last saved copy, else "Unavailable" |
+| Location | ipapi.co, then ipwho.is (when no `--city`)     | Last saved weather, else "Unavailable" |
+| News     | RSS 2.0 feed (Google News by default)          | Last saved copy, else "Unavailable" |
 | Quote    | ZenQuotes                                      | Built-in quote list        |
 | Word     | Built-in list (`src/word.rs`)                  | n/a, works offline         |
-| Markets  | Yahoo Finance chart endpoint (unofficial)      | Per-index "unavailable"    |
+| Markets  | Yahoo Finance chart endpoint (unofficial)      | Last saved price, else "unavailable" per index |
+
+A request that fails with a connection error or a 5xx status is retried once
+after half a second. After every load, the weather, news and market data are
+saved to `<cache dir>/daybreak/last-report.json` (`%LOCALAPPDATA%` on Windows,
+`~/.cache` on Linux). When a section fails later, its saved copy is shown with
+an "Offline: showing data saved ..." note, and the voice says so too. Saved
+weather is only used for the same `--city`, and saved news for the same feed.
+Delete the file to clear it.
 
 ## Project layout
 
@@ -65,6 +73,7 @@ DAYBREAK_THEME=gray
 src/
   main.rs      entry point: parse options → open the window
   lib.rs       declares every module (the `daybreak` library)
+  cache.rs     saves the last good report; fills failed sections while offline
   cli.rs       command-line options
   error.rs     shared ReportError type
   http.rs      shared HTTP client and service endpoints

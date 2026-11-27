@@ -57,9 +57,9 @@ pub fn fetch_weather(client: &WebClient, location: &Location, units: Units) -> R
     let lat = location.latitude.to_string();
     let lon = location.longitude.to_string();
 
-    let body = client
-        .get(&client.endpoints().forecast)
-        .query(&[
+    let body = client.get_bytes(
+        &client.endpoints().forecast,
+        &[
             ("latitude", lat.as_str()),
             ("longitude", lon.as_str()),
             (
@@ -72,10 +72,8 @@ pub fn fetch_weather(client: &WebClient, location: &Location, units: Units) -> R
             // "auto" makes "today" mean today in the location's own time zone.
             ("timezone", "auto"),
             ("forecast_days", "1"),
-        ])
-        .send()?
-        .error_for_status()?
-        .bytes()?;
+        ],
+    )?;
     parse_forecast(&body, location, units)
 }
 
@@ -116,7 +114,7 @@ pub fn parse_forecast(body: &[u8], location: &Location, units: Units) -> Result<
         feels_like: forecast.current.apparent_temperature,
         humidity: forecast.current.relative_humidity_2m,
         wind_speed: forecast.current.wind_speed_10m,
-        condition: describe_weather_code(forecast.current.weather_code),
+        weather_code: forecast.current.weather_code,
         high,
         low,
         precip_chance: forecast
@@ -216,7 +214,7 @@ mod tests {
         let weather = fetch_weather(&client, &location, Units::Metric).expect("parsed");
 
         forecast.assert();
-        assert_eq!(weather.condition, "Partly cloudy");
+        assert_eq!(weather.condition(), "Partly cloudy");
         assert_eq!((weather.high, weather.low), (21.0, 12.0));
         assert_eq!(weather.precip_chance, None);
     }

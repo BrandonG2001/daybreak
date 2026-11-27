@@ -1,13 +1,14 @@
 //! Works out where the user is: a city name via Open-Meteo geocoding, or
 //! the public IP address via ipapi.co with ipwho.is as a backup.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{ReportError, Result};
 use crate::http::WebClient;
 
 /// A named place with coordinates.
-#[derive(Debug, Clone)]
+// Serialize/Deserialize let the last good copy be saved to disk (see `crate::cache`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Location {
     /// Display name, e.g. "Austin, Texas".
     pub name: String,
@@ -112,17 +113,15 @@ fn geocode_city(client: &WebClient, query: &str) -> Result<Location> {
         None => (query, None),
     };
 
-    let response: GeocodeResponse = client
-        .get(&client.endpoints().geocode)
-        .query(&[
+    let response: GeocodeResponse = client.get_json(
+        &client.endpoints().geocode,
+        &[
             ("name", name),
             ("count", "10"),
             ("language", "en"),
             ("format", "json"),
-        ])
-        .send()?
-        .error_for_status()?
-        .json()?;
+        ],
+    )?;
 
     let results = response.results.unwrap_or_default();
 
@@ -192,14 +191,11 @@ fn locate_by_ip(client: &WebClient) -> Result<Location> {
 ///
 /// # Errors
 ///
-/// * [`ReportError::Http`] on network/HTTP/JSON failure (including rate limits).
+/// * [`ReportError::Http`] on network/HTTP failure (including rate limits).
+/// * [`ReportError::Json`] if the response is not the expected JSON.
 /// * [`ReportError::UnexpectedResponse`] if coordinates are missing.
 fn locate_via_ipapi_co(client: &WebClient) -> Result<Location> {
-    let r: IpApiCoResponse = client
-        .get(&client.endpoints().ipapi_co)
-        .send()?
-        .error_for_status()?
-        .json()?;
+    let r: IpApiCoResponse = client.get_json(&client.endpoints().ipapi_co, &[])?;
     ip_location("ipapi.co", r.city, r.region, r.latitude, r.longitude)
 }
 
@@ -215,15 +211,12 @@ fn locate_via_ipapi_co(client: &WebClient) -> Result<Location> {
 ///
 /// # Errors
 ///
-/// * [`ReportError::Http`] on network/HTTP/JSON failure.
+/// * [`ReportError::Http`] on network/HTTP failure.
+/// * [`ReportError::Json`] if the response is not the expected JSON.
 /// * [`ReportError::UnexpectedResponse`] if the service reports failure or
 ///   omits coordinates.
 fn locate_via_ipwho_is(client: &WebClient) -> Result<Location> {
-    let r: IpWhoIsResponse = client
-        .get(&client.endpoints().ipwho_is)
-        .send()?
-        .error_for_status()?
-        .json()?;
+    let r: IpWhoIsResponse = client.get_json(&client.endpoints().ipwho_is, &[])?;
     parse_ipwho_is(r)
 }
 

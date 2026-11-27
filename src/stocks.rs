@@ -9,13 +9,13 @@
 use std::thread;
 
 use chrono::{DateTime, Local, TimeZone};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::{ReportError, Result};
 use crate::http::WebClient;
 
 /// A market index we want to report on.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MarketIndex {
     /// Yahoo Finance ticker, e.g. `"^GSPC"`.
     pub symbol: &'static str,
@@ -49,10 +49,37 @@ pub const INDICES: &[MarketIndex] = &[
     },
 ];
 
+/// Saves a [`MarketIndex`] as its ticker symbol and loads it back from [`INDICES`].
+///
+/// `MarketIndex` holds `&'static str` names that live in the program itself,
+/// so they cannot be rebuilt from a file; the symbol identifies the entry instead.
+mod index_by_symbol {
+    use super::{Deserialize, Deserializer, INDICES, MarketIndex, Serializer};
+
+    /// Writes the index's ticker symbol.
+    pub fn serialize<S: Serializer>(index: &MarketIndex, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(index.symbol)
+    }
+
+    /// Reads a ticker symbol and finds its entry in [`INDICES`].
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<MarketIndex, D::Error> {
+        let symbol = String::deserialize(deserializer)?;
+        INDICES
+            .iter()
+            .find(|index| index.symbol == symbol)
+            .copied()
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown index {symbol}")))
+    }
+}
+
 /// The latest price for one index, plus the prior close for comparison.
-#[derive(Debug, Clone)]
+// Serialize/Deserialize let the last good copy be saved to disk (see `crate::cache`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IndexQuote {
-    /// Which index this quote is for.
+    /// Which index this quote is for (saved as its ticker symbol).
+    #[serde(with = "index_by_symbol")]
     pub index: MarketIndex,
     /// Most recent price (live during market hours, last close otherwise).
     pub price: f64,
@@ -198,12 +225,7 @@ pub fn fetch_index(client: &WebClient, index: MarketIndex) -> Result<IndexQuote>
         index.symbol.replace('^', "%5E")
     );
 
-    let body = client
-        .get(&url)
-        .query(&[("range", "1d"), ("interval", "1d")])
-        .send()?
-        .error_for_status()?
-        .bytes()?;
+    let body = client.get_bytes(&url, &[("range", "1d"), ("interval", "1d")])?;
     parse_chart(&body, index)
 }
 

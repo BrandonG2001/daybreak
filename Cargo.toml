@@ -17,8 +17,10 @@ bench = false
 [dependencies]
 # Application-level errors with context (used only by `main.rs`).
 anyhow = "1"
+# Platform cache directory for the saved last report.
+dirs = "7"
 # Date and time handling (local time zone, formatting).
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
 # Command-line argument parsing; "env" lets options fall back to environment variables.
 clap = { version = "4", features = ["derive", "env"] }
 # Native GUI window (eframe = window/app framework, egui = the widgets).

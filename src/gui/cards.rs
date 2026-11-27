@@ -4,8 +4,12 @@ use eframe::egui::{self, CornerRadius, Frame, Margin, RichText, Stroke, Ui};
 
 use super::colors::{accent, down_color, up_color};
 use crate::news;
-use crate::report::{MorningReport, Section};
+use crate::report::{MorningReport, Section, saved_when};
 use crate::stocks::format_with_commas;
+
+/// Draws one card's body. `fn(...)` is a plain function pointer, so the
+/// different section drawers can sit side by side in one array.
+type CardBody = fn(&mut Ui, &MorningReport);
 
 /// Draws every section of a loaded report as a column of cards.
 ///
@@ -35,21 +39,22 @@ pub(super) fn draw_report(ui: &mut Ui, report: &MorningReport, highlighted: Opti
             draw_greeting_and_date(ui, report);
         },
     );
-    card(ui, Some(Section::Weather), is_lit(Section::Weather), |ui| {
-        draw_weather(ui, report)
-    });
-    card(ui, Some(Section::News), is_lit(Section::News), |ui| {
-        draw_news(ui, report)
-    });
-    card(ui, Some(Section::Quote), is_lit(Section::Quote), |ui| {
-        draw_quote(ui, report)
-    });
-    card(ui, Some(Section::Word), is_lit(Section::Word), |ui| {
-        draw_word(ui, report)
-    });
-    card(ui, Some(Section::Markets), is_lit(Section::Markets), |ui| {
-        draw_markets(ui, report)
-    });
+    // One titled card per remaining section.
+    let bodies: [(Section, CardBody); 5] = [
+        (Section::Weather, draw_weather),
+        (Section::News, draw_news),
+        (Section::Quote, draw_quote),
+        (Section::Word, draw_word),
+        (Section::Markets, draw_markets),
+    ];
+    for (section, draw_body) in bodies {
+        card(ui, Some(section), is_lit(section), |ui| {
+            if let Some(saved) = report.saved_at(section) {
+                saved_note(ui, &saved_when(saved, report.generated_at));
+            }
+            draw_body(ui, report);
+        });
+    }
 
     ui.add_space(4.0);
     ui.vertical_centered(|ui| {
@@ -126,7 +131,7 @@ fn draw_weather(ui: &mut Ui, report: &MorningReport) {
         );
         ui.vertical(|ui| {
             ui.add_space(8.0);
-            ui.label(RichText::new(w.condition).size(18.0));
+            ui.label(RichText::new(w.condition()).size(18.0));
             ui.label(
                 RichText::new(format!("Feels like {:.0}{t}", w.feels_like))
                     .color(ui.visuals().weak_text_color()),
@@ -446,6 +451,30 @@ fn stat(ui: &mut Ui, label: &str, value: &str) {
         );
         ui.label(RichText::new(value).size(17.0).strong());
     });
+}
+
+/// Says a card is showing saved data, e.g. "Offline: showing data saved at 8:02 AM".
+///
+/// # Arguments
+///
+/// * `ui` - The card's UI.
+/// * `when` - When the data was saved (from [`saved_when`]).
+///
+/// # Returns
+///
+/// Nothing.
+///
+/// # Errors
+///
+/// None; drawing cannot fail.
+fn saved_note(ui: &mut Ui, when: &str) {
+    ui.label(
+        RichText::new(format!("Offline: showing data saved {when}"))
+            .small()
+            .italics()
+            .color(ui.visuals().weak_text_color()),
+    );
+    ui.add_space(2.0);
 }
 
 /// Shows an "Unavailable" message in the error color.

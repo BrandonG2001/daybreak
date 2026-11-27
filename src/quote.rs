@@ -122,16 +122,13 @@ pub fn quote_of_the_day(client: &WebClient, today: NaiveDate) -> Quote {
 ///
 /// # Errors
 ///
-/// * [`ReportError::Http`] on network/HTTP/JSON failure.
+/// * [`ReportError::Http`] on network/HTTP failure.
+/// * [`ReportError::Json`] if the response is not the expected JSON.
 /// * [`ReportError::UnexpectedResponse`] if the array is empty, or if
 ///   ZenQuotes sent its rate-limit message (it does this as a fake "quote"
 ///   whose author is `zenquotes.io`, rather than an HTTP error).
 pub fn fetch_quote(client: &WebClient) -> Result<Quote> {
-    let quotes: Vec<ZenQuote> = client
-        .get(&client.endpoints().zenquotes)
-        .send()?
-        .error_for_status()?
-        .json()?;
+    let quotes: Vec<ZenQuote> = client.get_json(&client.endpoints().zenquotes, &[])?;
 
     let first = quotes
         .into_iter()

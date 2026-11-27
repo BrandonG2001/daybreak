@@ -39,12 +39,14 @@
 //! * `cards.rs` - the report body: one card per section, plus card widgets.
 //! * `colors.rs` - accent and price colors for light and dark themes.
 
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use chrono::Local;
 use eframe::egui::{self, ScrollArea, Ui};
 
+use crate::cache::ReportCache;
 use crate::http::WebClient;
 use crate::report::{CLOSING_LINE, MorningReport, ReportOptions, Section};
 use crate::speech::{SpeechController, SpeechEvent};
@@ -69,7 +71,7 @@ const MIN_ZOOM: f32 = 0.5;
 const MAX_ZOOM: f32 = 3.0;
 
 /// Startup settings for the window, grouped so the constructor stays small.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AppSettings {
     /// Whether to start the text-to-speech engine at all.
     pub audio: bool,
@@ -77,6 +79,8 @@ pub struct AppSettings {
     pub autoplay: bool,
     /// Initial color theme (the user can change it in the header).
     pub theme: Theme,
+    /// Where the last good report is saved for offline use; `None` disables it.
+    pub cache_file: Option<PathBuf>,
 }
 
 /// Whether the report is still being fetched or is ready to show.
@@ -107,6 +111,8 @@ pub struct DaybreakApp {
     autoplay: bool,
     /// Active color theme.
     theme: Theme,
+    /// Where the last good report is saved (see [`crate::cache`]).
+    cache_file: Option<PathBuf>,
 }
 
 impl DaybreakApp {
@@ -184,6 +190,7 @@ impl DaybreakApp {
             speaking: None,
             autoplay: settings.autoplay && settings.audio,
             theme: settings.theme,
+            cache_file: settings.cache_file,
         };
         app.start_loading(&cc.egui_ctx);
         app
@@ -213,12 +220,18 @@ impl DaybreakApp {
         let (tx, rx) = mpsc::channel();
         let client = self.client.clone();
         let options = self.options.clone();
+        let cache_file = self.cache_file.clone();
         let ctx = ctx.clone();
 
         let spawned = thread::Builder::new()
             .name("report-loader".into())
             .spawn(move || {
-                let report = MorningReport::gather(&client, &options, Local::now());
+                let mut report = MorningReport::gather(&client, &options, Local::now());
+                if let Some(path) = &cache_file {
+                    // Best-effort: if the cache cannot be written, the report
+                    // is still shown; only the next offline start loses out.
+                    let _ = ReportCache::sync(path, &mut report, &options);
+                }
                 let _ = tx.send(report);
                 ctx.request_repaint();
             });
@@ -457,6 +470,7 @@ mod tests {
         audio: true,
         autoplay: false,
         theme: Theme::Dark,
+        cache_file: None,
     };
 
     /// Opens the window against `server`, with a silent engine that keeps
@@ -585,7 +599,7 @@ mod tests {
         let settings = AppSettings {
             audio: false,
             autoplay: true,
-            theme: Theme::Dark,
+            ..AUDIO_MANUAL
         };
 
         let app = open_loaded(&server, settings);
@@ -631,6 +645,39 @@ mod tests {
         assert_eq!(app.state().theme, Theme::Light);
         assert!(app.query_by_value(&Theme::Light.to_string()).is_some());
         assert!(!app.ctx.global_style().visuals.dark_mode);
+    }
+
+    /// Verifies an offline start shows the last saved report, marked as saved.
+    #[test]
+    fn offline_start_shows_saved_report() {
+        let cache_file = std::env::temp_dir()
+            .join(format!("daybreak-gui-cache-{}", std::process::id()))
+            .join("last-report.json");
+        let settings = AppSettings {
+            cache_file: Some(cache_file.clone()),
+            ..AUDIO_MANUAL
+        };
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::ZERO);
+        drop(open_loaded(&server, settings.clone()));
+
+        // Same server and URLs, now failing every request (see the `cache` tests for why).
+        server.reset();
+        server.mock(|_when, then| {
+            then.status(500);
+        });
+        let mut app = open_app(&server, settings);
+        step_until_shown(&mut app, Section::Markets.title());
+        let notes = app
+            .query_all_by_label_contains("Offline: showing data saved")
+            .count();
+        let _ = std::fs::remove_dir_all(cache_file.parent().expect("cache dir"));
+
+        // Weather, news and markets come from the cache; the quote uses its own fallback.
+        assert_eq!(notes, 3);
+        assert!(app.query_by_label("Austin, Texas").is_some());
+        assert!(app.query_by_label("Big news").is_some());
+        assert_eq!(app.query_all_by_label_contains("Unavailable").count(), 0);
     }
 
     /// Verifies Ctrl+scroll-wheel zooms in and out.

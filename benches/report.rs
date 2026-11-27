@@ -122,6 +122,7 @@ fn sample_report(feed: &str) -> MorningReport {
             .iter()
             .map(|&index| (index, stocks::parse_chart(CHART_JSON.as_bytes(), index)))
             .collect(),
+        saved: Vec::new(),
     }
 }
 

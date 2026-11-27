@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- All fetches go through `WebClient::get_bytes` / `get_json`; `Weather` stores
+  its WMO `weather_code`, with `Weather::condition()` giving the description.
 - Service URLs live in one `Endpoints` struct, passed with the shared HTTP client
   (`WebClient`), so the fetch code can be pointed at a mock server.
 - The speech thread drives the engine through a `SpeechEngine` trait, so it can
@@ -25,6 +27,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Failed requests are retried once after 500 ms when the failure may be
+  temporary (connection error or 5xx status); 4xx errors and timeouts are not.
+- The last good weather, news and market data are saved to the user cache
+  directory. When a section fails, its saved copy is shown with an "Offline:
+  showing data saved ..." note, and the spoken report mentions it.
 - Mock-server tests (`httpmock`) for weather, location, news, quote and market
   fetching, covering success and failure responses without the live APIs.
 - Report tests: every section filled from a mock server, parallel fetching,

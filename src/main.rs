@@ -21,6 +21,7 @@ use anyhow::Context;
 use clap::Parser;
 use eframe::egui;
 
+use daybreak::cache::ReportCache;
 use daybreak::cli::Args;
 use daybreak::gui::{APP_TITLE, AppSettings, DaybreakApp};
 use daybreak::http;
@@ -103,6 +104,7 @@ fn run(args: Args) -> anyhow::Result<()> {
         audio: !args.no_audio,
         autoplay: !args.no_autoplay,
         theme: args.theme,
+        cache_file: ReportCache::default_path(),
     };
 
     let mut viewport = egui::ViewportBuilder::default()
