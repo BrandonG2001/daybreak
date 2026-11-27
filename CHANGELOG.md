@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Service URLs live in one `Endpoints` struct, passed with the shared HTTP client
+  (`WebClient`), so the fetch code can be pointed at a mock server.
+
+### Added
+
+- Mock-server tests (`httpmock`) for weather, location, news, quote and market
+  fetching, covering success and failure responses without the live APIs.
+
 ## [0.1.0] - 2026-11-27
 
 ### Added

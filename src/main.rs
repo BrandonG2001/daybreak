@@ -14,7 +14,7 @@
 //! |-------------|-------------------------------------------------|
 //! | `cli`       | Command-line / environment-variable options      |
 //! | `error`     | Shared error type                                |
-//! | `http`      | Shared HTTP client setup                         |
+//! | `http`      | Shared HTTP client and service endpoints         |
 //! | `greeting`  | Time-of-day greeting                             |
 //! | `date`      | Today's date and year progress                   |
 //! | `weather`   | Location lookup and Open-Meteo forecast          |
@@ -115,7 +115,7 @@ fn main() -> ExitCode {
 /// Problems with individual data sources or with speech are shown inside the
 /// window instead and never cause an error here.
 fn run(args: Args) -> Result<()> {
-    let client = http::build_client()?;
+    let client = http::WebClient::new(http::Endpoints::default())?;
     let options = ReportOptions {
         name: args.name,
         city: args.city,

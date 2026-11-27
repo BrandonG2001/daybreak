@@ -39,8 +39,8 @@ use chrono::Local;
 use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, ScrollArea, Stroke, Ui,
 };
-use reqwest::blocking::Client;
 
+use crate::http::WebClient;
 use crate::news;
 use crate::report::{CLOSING_LINE, MorningReport, ReportOptions, Section};
 use crate::speech::{SpeechController, SpeechEvent};
@@ -83,7 +83,7 @@ enum LoadState {
 /// The application state that persists between frames.
 pub struct DaybreakApp {
     /// Shared HTTP client, cloned (cheaply) into each loading thread.
-    client: Client,
+    client: WebClient,
     /// User preferences (name, city, units).
     options: ReportOptions,
     /// Current data-loading state.
@@ -120,7 +120,7 @@ impl DaybreakApp {
     /// without audio and shows the reason in the header bar.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        client: Client,
+        client: WebClient,
         options: ReportOptions,
         settings: AppSettings,
     ) -> Self {

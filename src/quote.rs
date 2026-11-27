@@ -5,13 +5,10 @@
 //! instead, so this section always has something to show.
 
 use chrono::{Datelike, NaiveDate};
-use reqwest::blocking::Client;
 use serde::Deserialize;
 
 use crate::error::{ReportError, Result};
-
-/// ZenQuotes endpoint returning the same quote for everyone, all day.
-const ZENQUOTES_TODAY_URL: &str = "https://zenquotes.io/api/today";
+use crate::http::WebClient;
 
 /// Offline quotes used when ZenQuotes is unreachable: `(text, author)`.
 const FALLBACK_QUOTES: &[(&str, &str)] = &[
@@ -109,7 +106,7 @@ struct ZenQuote {
 /// # Errors
 ///
 /// None; network errors are swallowed and replaced with the fallback quote.
-pub fn quote_of_the_day(client: &Client, today: NaiveDate) -> Quote {
+pub fn quote_of_the_day(client: &WebClient, today: NaiveDate) -> Quote {
     fetch_quote(client).unwrap_or_else(|_| fallback_quote(today))
 }
 
@@ -129,9 +126,9 @@ pub fn quote_of_the_day(client: &Client, today: NaiveDate) -> Quote {
 /// * [`ReportError::UnexpectedResponse`] if the array is empty, or if
 ///   ZenQuotes sent its rate-limit message (it does this as a fake "quote"
 ///   whose author is `zenquotes.io`, rather than an HTTP error).
-pub fn fetch_quote(client: &Client) -> Result<Quote> {
+pub fn fetch_quote(client: &WebClient) -> Result<Quote> {
     let quotes: Vec<ZenQuote> = client
-        .get(ZENQUOTES_TODAY_URL)
+        .get(&client.endpoints().zenquotes)
         .send()?
         .error_for_status()?
         .json()?;
@@ -187,6 +184,11 @@ pub fn fallback_quote(today: NaiveDate) -> Quote {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use httpmock::Method::GET;
+    use httpmock::MockServer;
+    use serde_json::json;
+
+    use crate::http::mock_client;
 
     /// Verifies the fallback is deterministic per day and changes day to day.
     #[test]
@@ -196,5 +198,41 @@ mod tests {
         assert_eq!(fallback_quote(day).text, fallback_quote(day).text);
         assert_ne!(fallback_quote(day).text, fallback_quote(next).text);
         assert!(fallback_quote(day).is_fallback);
+    }
+
+    /// Verifies a live quote is trimmed and marked as not a fallback.
+    #[test]
+    fn live_quote() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/quote");
+            then.status(200)
+                .json_body(json!([{"q": " Stay curious. ", "a": " Someone "}]));
+        });
+        let client = mock_client(&server.base_url());
+
+        let quote = fetch_quote(&client).expect("live quote");
+
+        assert_eq!(
+            (quote.text.as_str(), quote.author.as_str()),
+            ("Stay curious.", "Someone")
+        );
+        assert!(!quote.is_fallback);
+    }
+
+    /// Verifies ZenQuotes' rate-limit "quote" is rejected and the fallback used.
+    #[test]
+    fn rate_limit_uses_fallback() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/quote");
+            then.status(200)
+                .json_body(json!([{"q": "Too many requests.", "a": "zenquotes.io"}]));
+        });
+        let client = mock_client(&server.base_url());
+        let today = NaiveDate::from_ymd_opt(2026, 11, 27).expect("valid date");
+
+        assert!(fetch_quote(&client).is_err());
+        assert!(quote_of_the_day(&client, today).is_fallback);
     }
 }

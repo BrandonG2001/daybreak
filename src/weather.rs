@@ -9,21 +9,10 @@
 //!    (ipapi.co first, then ipwho.is as a backup; both over HTTPS).
 
 use clap::ValueEnum;
-use reqwest::blocking::Client;
 use serde::Deserialize;
 
 use crate::error::{ReportError, Result};
-
-/// Open-Meteo geocoding endpoint (city name -> coordinates).
-const GEOCODE_URL: &str = "https://geocoding-api.open-meteo.com/v1/search";
-/// Open-Meteo forecast endpoint (coordinates -> weather).
-const FORECAST_URL: &str = "https://api.open-meteo.com/v1/forecast";
-/// Primary IP geolocation service (HTTPS).
-const IPAPI_CO_URL: &str = "https://ipapi.co/json/";
-/// Backup IP geolocation service (HTTPS). `fields` trims the response to
-/// only what [`IpWhoIsResponse`] reads.
-const IPWHO_IS_URL: &str =
-    "https://ipwho.is/?fields=success,message,city,region,latitude,longitude";
+use crate::http::WebClient;
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -267,7 +256,7 @@ struct DailyBlock {
 /// * [`ReportError::Location`] if the city cannot be found, or if every IP
 ///   geolocation service fails.
 /// * [`ReportError::Http`] if the geocoding request itself fails.
-pub fn resolve_location(client: &Client, city: Option<&str>) -> Result<Location> {
+pub fn resolve_location(client: &WebClient, city: Option<&str>) -> Result<Location> {
     match city.map(str::trim).filter(|c| !c.is_empty()) {
         Some(c) => geocode_city(client, c),
         None => locate_by_ip(client),
@@ -295,7 +284,7 @@ pub fn resolve_location(client: &Client, city: Option<&str>) -> Result<Location>
 ///
 /// * [`ReportError::Http`] if the request fails or returns invalid JSON.
 /// * [`ReportError::Location`] if no place matches the name.
-fn geocode_city(client: &Client, query: &str) -> Result<Location> {
+fn geocode_city(client: &WebClient, query: &str) -> Result<Location> {
     // Split "City, Qualifier" into its two halves.
     let (name, qualifier) = match query.split_once(',') {
         Some((n, q)) => (n.trim(), Some(q.trim().to_lowercase())),
@@ -303,7 +292,7 @@ fn geocode_city(client: &Client, query: &str) -> Result<Location> {
     };
 
     let response: GeocodeResponse = client
-        .get(GEOCODE_URL)
+        .get(&client.endpoints().geocode)
         .query(&[
             ("name", name),
             ("count", "10"),
@@ -357,7 +346,7 @@ fn geocode_city(client: &Client, query: &str) -> Result<Location> {
 ///
 /// [`ReportError::Location`] if both services fail; the message includes
 /// both underlying errors to aid troubleshooting.
-fn locate_by_ip(client: &Client) -> Result<Location> {
+fn locate_by_ip(client: &WebClient) -> Result<Location> {
     // `or_else` only runs the closure (the second request) if the first failed,
     // like a lazy `a or b()` in Python.
     locate_via_ipapi_co(client).or_else(|first_err| {
@@ -384,9 +373,9 @@ fn locate_by_ip(client: &Client) -> Result<Location> {
 ///
 /// * [`ReportError::Http`] on network/HTTP/JSON failure (including rate limits).
 /// * [`ReportError::UnexpectedResponse`] if coordinates are missing.
-fn locate_via_ipapi_co(client: &Client) -> Result<Location> {
+fn locate_via_ipapi_co(client: &WebClient) -> Result<Location> {
     let r: IpApiCoResponse = client
-        .get(IPAPI_CO_URL)
+        .get(&client.endpoints().ipapi_co)
         .send()?
         .error_for_status()?
         .json()?;
@@ -408,9 +397,9 @@ fn locate_via_ipapi_co(client: &Client) -> Result<Location> {
 /// * [`ReportError::Http`] on network/HTTP/JSON failure.
 /// * [`ReportError::UnexpectedResponse`] if the service reports failure or
 ///   omits coordinates.
-fn locate_via_ipwho_is(client: &Client) -> Result<Location> {
+fn locate_via_ipwho_is(client: &WebClient) -> Result<Location> {
     let r: IpWhoIsResponse = client
-        .get(IPWHO_IS_URL)
+        .get(&client.endpoints().ipwho_is)
         .send()?
         .error_for_status()?
         .json()?;
@@ -522,13 +511,13 @@ fn join_place(city: &str, region: Option<&str>) -> String {
 /// * [`ReportError::Http`] if the request fails or the JSON doesn't match the
 ///   expected shape.
 /// * [`ReportError::UnexpectedResponse`] if the daily forecast arrays are empty.
-pub fn fetch_weather(client: &Client, location: &Location, units: Units) -> Result<Weather> {
+pub fn fetch_weather(client: &WebClient, location: &Location, units: Units) -> Result<Weather> {
     let (temp_unit, wind_unit) = units.api_params();
     let lat = location.latitude.to_string();
     let lon = location.longitude.to_string();
 
     let forecast: ForecastResponse = client
-        .get(FORECAST_URL)
+        .get(&client.endpoints().forecast)
         .query(&[
             ("latitude", lat.as_str()),
             ("longitude", lon.as_str()),
@@ -592,7 +581,7 @@ pub fn fetch_weather(client: &Client, location: &Location, units: Units) -> Resu
 /// # Errors
 ///
 /// Any error from [`resolve_location`] or [`fetch_weather`].
-pub fn current_weather(client: &Client, city: Option<&str>, units: Units) -> Result<Weather> {
+pub fn current_weather(client: &WebClient, city: Option<&str>, units: Units) -> Result<Weather> {
     let location = resolve_location(client, city)?;
     fetch_weather(client, &location, units)
 }
@@ -645,6 +634,11 @@ pub fn describe_weather_code(code: u16) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use httpmock::Method::GET;
+    use httpmock::MockServer;
+    use serde_json::json;
+
+    use crate::http::mock_client;
 
     /// Verifies known and unknown WMO codes map to sensible text.
     #[test]
@@ -686,13 +680,6 @@ mod tests {
         assert!(!text.contains("precipitation"));
     }
 
-    /// Verifies every IP geolocation URL uses HTTPS.
-    #[test]
-    fn ip_lookups_use_https() {
-        assert!(IPAPI_CO_URL.starts_with("https://"));
-        assert!(IPWHO_IS_URL.starts_with("https://"));
-    }
-
     /// Verifies a successful ipwho.is response becomes a named location.
     #[test]
     fn ipwho_is_success() {
@@ -724,5 +711,146 @@ mod tests {
         let location =
             ip_location("test", None, None, Some(1.0), Some(2.0)).expect("has coordinates");
         assert_eq!(location.name, "your area");
+    }
+
+    /// Verifies a "City, State" query searches the city and picks the matching state.
+    #[test]
+    fn geocode_prefers_qualifier_match() {
+        let server = MockServer::start();
+        let geocode = server.mock(|when, then| {
+            when.method(GET)
+                .path("/geocode")
+                .query_param("name", "Springfield");
+            then.status(200).json_body(json!({"results": [
+                {"name": "Springfield", "latitude": 37.2, "longitude": -93.3,
+                 "admin1": "Missouri", "country": "United States", "country_code": "US"},
+                {"name": "Springfield", "latitude": 39.8, "longitude": -89.6,
+                 "admin1": "Illinois", "country": "United States", "country_code": "US"}
+            ]}));
+        });
+        let client = mock_client(&server.base_url());
+
+        let location = resolve_location(&client, Some("Springfield, Illinois")).expect("found");
+
+        geocode.assert();
+        assert_eq!(location.name, "Springfield, Illinois");
+        assert_eq!(location.latitude, 39.8);
+    }
+
+    /// Verifies an unknown city is a location error, not an empty result.
+    #[test]
+    fn geocode_no_results() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/geocode");
+            then.status(200).json_body(json!({}));
+        });
+        let client = mock_client(&server.base_url());
+
+        let err = resolve_location(&client, Some("Nowhere")).expect_err("no match");
+
+        assert!(matches!(err, ReportError::Location(_)));
+    }
+
+    /// Verifies a rate-limited ipapi.co falls back to ipwho.is.
+    #[test]
+    fn ip_lookup_falls_back() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/ipapi");
+            then.status(429);
+        });
+        let backup = server.mock(|when, then| {
+            when.method(GET).path("/ipwhois");
+            then.status(200)
+                .json_body(json!({"success": true, "city": "Dallas",
+                "region": "Texas", "latitude": 32.78, "longitude": -96.8}));
+        });
+        let client = mock_client(&server.base_url());
+
+        let location = resolve_location(&client, None).expect("backup succeeded");
+
+        backup.assert();
+        assert_eq!(location.name, "Dallas, Texas");
+    }
+
+    /// Verifies the error names both failures when every IP service is down.
+    #[test]
+    fn ip_lookup_both_fail() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/ipapi");
+            then.status(503);
+        });
+        server.mock(|when, then| {
+            when.method(GET).path("/ipwhois");
+            then.status(200)
+                .json_body(json!({"success": false, "message": "quota"}));
+        });
+        let client = mock_client(&server.base_url());
+
+        let err = resolve_location(&client, None).expect_err("both failed");
+
+        let message = err.to_string();
+        assert!(
+            message.contains("503") && message.contains("quota"),
+            "{message}"
+        );
+    }
+
+    /// Verifies the forecast request carries the unit choice and is parsed.
+    #[test]
+    fn forecast_parses_with_metric_units() {
+        let server = MockServer::start();
+        let forecast = server.mock(|when, then| {
+            when.method(GET)
+                .path("/forecast")
+                .query_param("temperature_unit", "celsius")
+                .query_param("wind_speed_unit", "kmh");
+            then.status(200).json_body(json!({
+                "current": {"temperature_2m": 18.4, "apparent_temperature": 17.0,
+                    "relative_humidity_2m": 60.0, "weather_code": 2, "wind_speed_10m": 11.0},
+                "daily": {"temperature_2m_max": [21.0], "temperature_2m_min": [12.0],
+                    "precipitation_probability_max": [null]}
+            }));
+        });
+        let client = mock_client(&server.base_url());
+        let location = Location {
+            name: "Testville".into(),
+            latitude: 1.0,
+            longitude: 2.0,
+        };
+
+        let weather = fetch_weather(&client, &location, Units::Metric).expect("parsed");
+
+        forecast.assert();
+        assert_eq!(weather.condition, "Partly cloudy");
+        assert_eq!((weather.high, weather.low), (21.0, 12.0));
+        assert_eq!(weather.precip_chance, None);
+    }
+
+    /// Verifies an empty daily forecast is reported instead of panicking.
+    #[test]
+    fn forecast_empty_daily() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/forecast");
+            then.status(200).json_body(json!({
+                "current": {"temperature_2m": 0.0, "apparent_temperature": 0.0,
+                    "relative_humidity_2m": 0.0, "weather_code": 0, "wind_speed_10m": 0.0},
+                "daily": {"temperature_2m_max": [], "temperature_2m_min": [],
+                    "precipitation_probability_max": []}
+            }));
+        });
+        let client = mock_client(&server.base_url());
+        let location = Location {
+            name: "Testville".into(),
+            latitude: 0.0,
+            longitude: 0.0,
+        };
+
+        let err = fetch_weather(&client, &location, Units::Imperial).expect_err("empty");
+
+        assert!(matches!(err, ReportError::UnexpectedResponse { .. }));
     }
 }

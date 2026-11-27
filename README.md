@@ -66,7 +66,7 @@ src/
   main.rs      entry point: parse options → open the window
   cli.rs       command-line options
   error.rs     shared ReportError type
-  http.rs      shared HTTP client (timeout, user-agent)
+  http.rs      shared HTTP client and service endpoints
   report.rs    gathers all sections in parallel; spoken text per section
   gui.rs       the window (eframe/egui): header bar, cards, buttons
   speech.rs    background text-to-speech thread (play / stop / progress events)
@@ -91,6 +91,9 @@ permit personal, non-commercial use.
 ```sh
 cargo test
 ```
+
+Network code is tested against a local mock server (`httpmock`), so the tests
+need no internet connection and never call the live services.
 
 ## Audio requirements
 

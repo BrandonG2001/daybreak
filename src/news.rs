@@ -12,9 +12,9 @@
 //! (Atom feeds are not supported.)
 
 use chrono::{DateTime, Local};
-use reqwest::blocking::Client;
 
 use crate::error::{ReportError, Result};
+use crate::http::WebClient;
 
 /// Default feed: Google News top stories (US, English).
 pub const DEFAULT_FEED_URL: &str = "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en";
@@ -98,7 +98,7 @@ impl News {
 /// * [`ReportError::Http`] if the request fails or returns an error status.
 /// * [`ReportError::UnexpectedResponse`] if the response isn't valid RSS, or
 ///   contains no items with a title.
-pub fn fetch_headlines(client: &Client, feed_url: &str, count: usize) -> Result<News> {
+pub fn fetch_headlines(client: &WebClient, feed_url: &str, count: usize) -> Result<News> {
     let count = count.clamp(1, MAX_HEADLINE_COUNT);
     let body = client.get(feed_url).send()?.error_for_status()?.bytes()?;
 
@@ -223,6 +223,10 @@ pub fn age_label(published: DateTime<Local>, now: DateTime<Local>) -> String {
 mod tests {
     use super::*;
     use chrono::Duration;
+    use httpmock::Method::GET;
+    use httpmock::MockServer;
+
+    use crate::http::mock_client;
 
     /// Verifies " - Source" suffixes are removed only when they match the source.
     #[test]
@@ -295,5 +299,53 @@ mod tests {
             news.spoken(),
             "Here are today's top headlines. From AP: Rain expected. Is it Friday?"
         );
+    }
+
+    /// Sample RSS feed with one titled item, one untitled item and one more titled item.
+    const SAMPLE_FEED: &str = r#"<?xml version="1.0"?>
+<rss version="2.0"><channel><title> Test Feed </title><link>https://example.com</link>
+<description>d</description>
+<item><title>Big news - Reuters</title><source url="https://reuters.com">Reuters</source>
+<link>https://example.com/1</link><pubDate>Fri, 27 Nov 2026 08:00:00 GMT</pubDate></item>
+<item><title> </title></item>
+<item><title>Second story</title></item>
+</channel></rss>"#;
+
+    /// Verifies headlines are parsed, untitled items skipped and the count honored.
+    #[test]
+    fn fetch_headlines_from_feed() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/feed");
+            then.status(200).body(SAMPLE_FEED);
+        });
+        let client = mock_client(&server.base_url());
+        let feed_url = server.url("/feed");
+
+        let news = fetch_headlines(&client, &feed_url, 5).expect("parsed");
+
+        assert_eq!(news.feed_title, "Test Feed");
+        let titles: Vec<_> = news.headlines.iter().map(|h| h.title.as_str()).collect();
+        assert_eq!(titles, ["Big news", "Second story"]);
+        assert_eq!(news.headlines[0].source.as_deref(), Some("Reuters"));
+        assert!(news.headlines[0].published.is_some());
+
+        let one = fetch_headlines(&client, &feed_url, 1).expect("parsed");
+        assert_eq!(one.headlines.len(), 1);
+    }
+
+    /// Verifies a non-RSS body is reported as an unexpected response.
+    #[test]
+    fn fetch_headlines_rejects_non_rss() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/feed");
+            then.status(200).body("<html>not a feed</html>");
+        });
+        let client = mock_client(&server.base_url());
+
+        let err = fetch_headlines(&client, &server.url("/feed"), 3).expect_err("not RSS");
+
+        assert!(matches!(err, ReportError::UnexpectedResponse { .. }));
     }
 }

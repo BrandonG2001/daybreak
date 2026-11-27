@@ -9,11 +9,11 @@
 use std::thread;
 
 use chrono::{DateTime, Local, Timelike};
-use reqwest::blocking::Client;
 
 use crate::date::DateInfo;
 use crate::error::{ReportError, Result};
 use crate::greeting::build_greeting;
+use crate::http::WebClient;
 use crate::news::{self, News};
 use crate::quote::{self, Quote};
 use crate::stocks::{self, IndexQuote, MarketIndex};
@@ -130,7 +130,7 @@ impl MorningReport {
     /// None at this level. Weather and market errors are stored inside the
     /// report; the quote falls back to a built-in list on error. A panicking
     /// worker thread is converted into an error for its section.
-    pub fn gather(client: &Client, options: &ReportOptions, now: DateTime<Local>) -> Self {
+    pub fn gather(client: &WebClient, options: &ReportOptions, now: DateTime<Local>) -> Self {
         let today = now.date_naive();
 
         // Kick off all network work at once, then wait for each piece.

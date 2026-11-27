@@ -9,13 +9,10 @@
 use std::thread;
 
 use chrono::{DateTime, Local, TimeZone};
-use reqwest::blocking::Client;
 use serde::Deserialize;
 
 use crate::error::{ReportError, Result};
-
-/// Yahoo Finance chart endpoint; the ticker symbol is appended to this.
-const YAHOO_CHART_URL: &str = "https://query1.finance.yahoo.com/v8/finance/chart/";
+use crate::http::WebClient;
 
 /// A market index we want to report on.
 #[derive(Debug, Clone, Copy)]
@@ -194,12 +191,16 @@ struct ChartError {
 ///   returns 429 when rate-limiting), or unexpected JSON.
 /// * [`ReportError::UnexpectedResponse`] if Yahoo returns an error payload or
 ///   omits the previous close.
-pub fn fetch_index(client: &Client, index: MarketIndex) -> Result<IndexQuote> {
+pub fn fetch_index(client: &WebClient, index: MarketIndex) -> Result<IndexQuote> {
     // '^' must be percent-encoded in a URL path.
-    let url = format!("{YAHOO_CHART_URL}{}", index.symbol.replace('^', "%5E"));
+    let url = format!(
+        "{}{}",
+        client.endpoints().yahoo_chart,
+        index.symbol.replace('^', "%5E")
+    );
 
     let response: ChartResponse = client
-        .get(url)
+        .get(&url)
         .query(&[("range", "1d"), ("interval", "1d")])
         .send()?
         .error_for_status()?
@@ -255,7 +256,7 @@ pub fn fetch_index(client: &Client, index: MarketIndex) -> Result<IndexQuote> {
 ///
 /// None at this level; per-index errors are returned inside the vector.
 /// A panicking fetch thread is reported as an `UnexpectedResponse` error.
-pub fn fetch_all_indices(client: &Client) -> Vec<(MarketIndex, Result<IndexQuote>)> {
+pub fn fetch_all_indices(client: &WebClient) -> Vec<(MarketIndex, Result<IndexQuote>)> {
     // Scoped threads may borrow `client` because they're joined before returning.
     thread::scope(|scope| {
         let handles: Vec<_> = INDICES
@@ -326,6 +327,11 @@ pub fn format_with_commas(value: f64, decimals: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use httpmock::Method::GET;
+    use httpmock::MockServer;
+    use serde_json::json;
+
+    use crate::http::mock_client;
 
     /// Verifies thousands separators, decimals, and negative numbers.
     #[test]
@@ -354,5 +360,70 @@ mod tests {
             ..q
         };
         assert_eq!(zero.change_percent(), 0.0);
+    }
+
+    /// Verifies the ticker is percent-encoded and the price metadata parsed.
+    #[test]
+    fn fetch_index_parses_meta() {
+        let server = MockServer::start();
+        let chart = server.mock(|when, then| {
+            when.method(GET)
+                .path("/chart/%5EGSPC")
+                .query_param("range", "1d");
+            then.status(200)
+                .json_body(json!({"chart": {"result": [{"meta": {
+                "regularMarketPrice": 5800.0, "previousClose": 5750.0,
+                "regularMarketTime": 1_764_000_000
+            }}], "error": null}}));
+        });
+        let client = mock_client(&server.base_url());
+
+        let quote = fetch_index(&client, INDICES[0]).expect("parsed");
+
+        chart.assert();
+        assert_eq!((quote.price, quote.previous_close), (5800.0, 5750.0));
+        assert!(quote.as_of.is_some());
+    }
+
+    /// Verifies Yahoo's error payload becomes an error carrying its description.
+    #[test]
+    fn fetch_index_error_payload() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path_prefix("/chart/");
+            then.status(200).json_body(json!({"chart": {"result": null,
+                "error": {"description": "No data found"}}}));
+        });
+        let client = mock_client(&server.base_url());
+
+        let err = fetch_index(&client, INDICES[0]).expect_err("error payload");
+
+        assert!(err.to_string().contains("No data found"));
+    }
+
+    /// Verifies one failing index does not hide the others.
+    #[test]
+    fn fetch_all_keeps_order_and_isolates_failures() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/chart/%5EGSPC");
+            then.status(429);
+        });
+        server.mock(|when, then| {
+            when.method(GET).path_prefix("/chart/");
+            then.status(200)
+                .json_body(json!({"chart": {"result": [{"meta": {
+                "regularMarketPrice": 10.0, "chartPreviousClose": 9.0
+            }}], "error": null}}));
+        });
+        let client = mock_client(&server.base_url());
+
+        let results = fetch_all_indices(&client);
+
+        let symbols: Vec<_> = results.iter().map(|(index, _)| index.symbol).collect();
+        let expected: Vec<_> = INDICES.iter().map(|index| index.symbol).collect();
+        assert_eq!(symbols, expected);
+        assert!(results[0].1.is_err());
+        assert!(results[1..].iter().all(|(_, result)| result.is_ok()));
     }
 }

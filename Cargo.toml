@@ -37,6 +37,8 @@ thiserror = "2"
 tts = "0.26"
 
 [dev-dependencies]
+# Local mock HTTP server, so fetch code is tested without the live APIs.
+httpmock = "0.9"
 # Parses sample API responses in unit tests (already a transitive dependency of reqwest).
 serde_json = "1"
 
