@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows
   fetching, covering success and failure responses without the live APIs.
 - Report tests: every section filled from a mock server, parallel fetching,
   a total outage, and the spoken text of each section.
+- Command-line tests: defaults, every `DAYBREAK_*` variable, flags overriding
+  variables, and the 1-10 range on `--headlines`.
 
 ## [0.1.0] - 2026-11-27
 
