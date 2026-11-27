@@ -15,6 +15,8 @@ name = "daybreak"
 bench = false
 
 [dependencies]
+# Application-level errors with context (used only by `main.rs`).
+anyhow = "1"
 # Date and time handling (local time zone, formatting).
 chrono = "0.4"
 # Command-line argument parsing; "env" lets options fall back to environment variables.

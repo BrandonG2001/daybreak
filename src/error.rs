@@ -39,11 +39,6 @@ pub enum ReportError {
     /// The text-to-speech engine failed to start or to speak.
     #[error("text-to-speech error: {0}")]
     Speech(String),
-
-    /// The application window could not be created or crashed while running
-    /// (e.g. no compatible graphics driver).
-    #[error("window error: {0}")]
-    Gui(String),
 }
 
 /// Convenience alias used throughout the crate.

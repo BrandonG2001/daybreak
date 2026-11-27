@@ -38,12 +38,19 @@ pub struct ReportOptions {
 /// The sections of the report, in the order they are shown and spoken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
+    /// Time-of-day greeting, e.g. "Good morning, Sam!".
     Greeting,
+    /// Today's date and how far through the year it is.
     Date,
+    /// Current conditions and today's forecast.
     Weather,
+    /// Top news headlines.
     News,
+    /// Quote of the day.
     Quote,
+    /// Word of the day.
     Word,
+    /// Major stock indices.
     Markets,
 }
 

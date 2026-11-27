@@ -16,6 +16,12 @@ All notable changes to this project are documented here. The format follows
   call it. Feed, forecast and chart parsing are separate public functions
   (`news::parse_feed`, `weather::parse_forecast`, `stocks::parse_chart`).
 - Malformed forecast and market JSON is reported as `ReportError::Json`.
+- Startup errors use `anyhow` with context ("could not open the window: ...");
+  the unused `ReportError::Gui` variant is gone.
+- `gui` is split into `mod.rs`, `header.rs`, `cards.rs` and `colors.rs`, and
+  `weather` into `mod.rs`, `location.rs` and `forecast.rs`. Public paths such as
+  `weather::Location` are unchanged.
+- Every public item is documented, enforced by `#![warn(missing_docs)]`.
 
 ### Added
 

@@ -69,10 +69,12 @@ src/
   error.rs     shared ReportError type
   http.rs      shared HTTP client and service endpoints
   report.rs    gathers all sections in parallel; spoken text per section
-  gui.rs       the window (eframe/egui): header bar, cards, buttons
+  gui/         the window (eframe/egui): mod.rs (app state, frame loop, zoom),
+               header.rs, cards.rs, colors.rs
   speech.rs    background text-to-speech thread (play / stop / progress events)
   theme.rs     Dark / Light / Dark Blue / Gray color themes
-  greeting.rs  date.rs  weather.rs  news.rs  quote.rs  word.rs  stocks.rs   one module per section
+  weather/     mod.rs (units, Weather), location.rs (geocoding, IP lookup), forecast.rs
+  greeting.rs  date.rs  news.rs  quote.rs  word.rs  stocks.rs   one module per section
 benches/
   report.rs    Criterion benchmarks: response parsing and spoken-report assembly
 ```

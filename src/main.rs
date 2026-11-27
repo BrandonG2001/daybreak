@@ -17,11 +17,11 @@
 
 use std::process::ExitCode;
 
+use anyhow::Context;
 use clap::Parser;
 use eframe::egui;
 
 use daybreak::cli::Args;
-use daybreak::error::{ReportError, Result};
 use daybreak::gui::{APP_TITLE, AppSettings, DaybreakApp};
 use daybreak::http;
 use daybreak::report::ReportOptions;
@@ -60,7 +60,8 @@ fn main() -> ExitCode {
     match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
+            // `{:#}` prints the whole chain: "could not open the window: <cause>".
+            eprintln!("error: {e:#}");
             ExitCode::FAILURE
         }
     }
@@ -78,14 +79,19 @@ fn main() -> ExitCode {
 ///
 /// # Errors
 ///
-/// * [`ReportError::Http`] if the HTTP client cannot be created.
-/// * [`ReportError::Gui`] if the window cannot be opened (for example, no
-///   graphics driver supporting OpenGL is available).
+/// * The HTTP client cannot be created (a broken TLS setup).
+/// * The window cannot be opened (for example, no graphics driver supporting
+///   OpenGL is available).
+///
+/// Each error says which step failed, followed by the underlying cause.
 ///
 /// Problems with individual data sources or with speech are shown inside the
 /// window instead and never cause an error here.
-fn run(args: Args) -> Result<()> {
-    let client = http::WebClient::new(http::Endpoints::default())?;
+fn run(args: Args) -> anyhow::Result<()> {
+    // `anyhow::Result` holds any error type; `.context` adds a line saying
+    // what was being attempted, like `raise ... from err` in Python.
+    let client = http::WebClient::new(http::Endpoints::default())
+        .context("could not set up the HTTP client")?;
     let options = ReportOptions {
         name: args.name,
         city: args.city,
@@ -119,7 +125,9 @@ fn run(args: Args) -> Result<()> {
         native_options,
         Box::new(move |cc| Ok(Box::new(DaybreakApp::new(cc, client, options, settings)))),
     )
-    .map_err(|e| ReportError::Gui(e.to_string()))
+    // eframe's error can't cross threads (anyhow requires that), so keep its message.
+    .map_err(|e| anyhow::anyhow!("{e}"))
+    .context("could not open the window")
 }
 
 #[cfg(test)]

@@ -23,6 +23,9 @@
 //! | `speech`    | Background text-to-speech thread                 |
 //! | `theme`     | Dark / Light / Dark Blue / Gray color themes     |
 
+// Every public item must have a doc comment; with `-D warnings` this is enforced.
+#![warn(missing_docs)]
+
 pub mod cli;
 pub mod date;
 pub mod error;

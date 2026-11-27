@@ -1,93 +1,10 @@
-//! Weather section: current conditions and today's forecast.
-//!
-//! Data comes from [Open-Meteo](https://open-meteo.com/), which is free and
-//! needs no API key. The user's location is resolved in one of two ways:
-//!
-//! 1. If a city was provided (`--city` or `DAYBREAK_CITY`), it is looked
-//!    up with Open-Meteo's geocoding API.
-//! 2. Otherwise the location is estimated from the machine's public IP address
-//!    (ipapi.co first, then ipwho.is as a backup; both over HTTPS).
+//! Works out where the user is: a city name via Open-Meteo geocoding, or
+//! the public IP address via ipapi.co with ipwho.is as a backup.
 
-use clap::ValueEnum;
 use serde::Deserialize;
 
 use crate::error::{ReportError, Result};
 use crate::http::WebClient;
-
-// ---------------------------------------------------------------------------
-// Public types
-// ---------------------------------------------------------------------------
-
-/// Measurement system used for temperatures and wind speed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum Units {
-    /// Fahrenheit and miles per hour.
-    Imperial,
-    /// Celsius and kilometers per hour.
-    Metric,
-}
-
-impl Units {
-    /// Symbol shown after temperatures.
-    ///
-    /// # Arguments
-    ///
-    /// * `self` - The unit system.
-    ///
-    /// # Returns
-    ///
-    /// `"°F"` for imperial or `"°C"` for metric.
-    ///
-    /// # Errors
-    ///
-    /// None; this function cannot fail.
-    pub fn temp_symbol(self) -> &'static str {
-        match self {
-            Units::Imperial => "°F",
-            Units::Metric => "°C",
-        }
-    }
-
-    /// Abbreviation shown after wind speeds.
-    ///
-    /// # Arguments
-    ///
-    /// * `self` - The unit system.
-    ///
-    /// # Returns
-    ///
-    /// `"mph"` for imperial or `"km/h"` for metric.
-    ///
-    /// # Errors
-    ///
-    /// None; this function cannot fail.
-    pub fn speed_label(self) -> &'static str {
-        match self {
-            Units::Imperial => "mph",
-            Units::Metric => "km/h",
-        }
-    }
-
-    /// Open-Meteo query parameters selecting this unit system.
-    ///
-    /// # Arguments
-    ///
-    /// * `self` - The unit system.
-    ///
-    /// # Returns
-    ///
-    /// A `(temperature_unit, wind_speed_unit)` pair of API parameter values.
-    ///
-    /// # Errors
-    ///
-    /// None; this function cannot fail.
-    fn api_params(self) -> (&'static str, &'static str) {
-        match self {
-            Units::Imperial => ("fahrenheit", "mph"),
-            Units::Metric => ("celsius", "kmh"),
-        }
-    }
-}
 
 /// A named place with coordinates.
 #[derive(Debug, Clone)]
@@ -100,71 +17,7 @@ pub struct Location {
     pub longitude: f64,
 }
 
-/// Current conditions plus today's forecast for one location.
-#[derive(Debug, Clone)]
-pub struct Weather {
-    /// Where this weather is for.
-    pub location: Location,
-    /// Units every number below is expressed in.
-    pub units: Units,
-    /// Current air temperature.
-    pub temperature: f64,
-    /// "Feels like" (apparent) temperature, accounting for wind and humidity.
-    pub feels_like: f64,
-    /// Relative humidity as a percentage (0-100).
-    pub humidity: f64,
-    /// Wind speed at 10 meters.
-    pub wind_speed: f64,
-    /// Plain-English description of the sky, e.g. "Partly cloudy".
-    pub condition: &'static str,
-    /// Today's forecast high.
-    pub high: f64,
-    /// Today's forecast low.
-    pub low: f64,
-    /// Highest chance of precipitation today, as a percentage, if available.
-    pub precip_chance: Option<f64>,
-}
-
-impl Weather {
-    /// Builds the sentence the text-to-speech engine reads for this section.
-    ///
-    /// Temperatures are rounded to whole degrees because "sixty-two point
-    /// three degrees" is tedious to listen to.
-    ///
-    /// # Arguments
-    ///
-    /// * `self` - The weather data.
-    ///
-    /// # Returns
-    ///
-    /// A short spoken weather summary.
-    ///
-    /// # Errors
-    ///
-    /// None; this function cannot fail.
-    pub fn spoken(&self) -> String {
-        let mut text = format!(
-            "In {}, it is currently {:.0} degrees and {}, feeling like {:.0}. \
-             Today's high is {:.0} with a low of {:.0}.",
-            self.location.name,
-            self.temperature,
-            self.condition.to_lowercase(),
-            self.feels_like,
-            self.high,
-            self.low,
-        );
-        if let Some(chance) = self.precip_chance {
-            text.push_str(&format!(
-                " There is a {chance:.0} percent chance of precipitation."
-            ));
-        }
-        text
-    }
-}
-
-// ---------------------------------------------------------------------------
-// API response shapes (only the fields we use are declared; serde ignores the rest)
-// ---------------------------------------------------------------------------
+// API response shapes (only the fields we use; serde ignores the rest).
 
 /// Top-level Open-Meteo geocoding response.
 #[derive(Debug, Deserialize)]
@@ -206,38 +59,6 @@ struct IpWhoIsResponse {
     latitude: Option<f64>,
     longitude: Option<f64>,
 }
-
-/// Top-level Open-Meteo forecast response.
-#[derive(Debug, Deserialize)]
-struct ForecastResponse {
-    current: CurrentBlock,
-    daily: DailyBlock,
-}
-
-/// The "current" block of a forecast response.
-#[derive(Debug, Deserialize)]
-struct CurrentBlock {
-    temperature_2m: f64,
-    apparent_temperature: f64,
-    relative_humidity_2m: f64,
-    /// WMO weather interpretation code (see [`describe_weather_code`]).
-    weather_code: u16,
-    wind_speed_10m: f64,
-}
-
-/// The "daily" block of a forecast response. Each field is an array with one
-/// entry per forecast day; we request one day, so we read index 0.
-#[derive(Debug, Deserialize)]
-struct DailyBlock {
-    temperature_2m_max: Vec<f64>,
-    temperature_2m_min: Vec<f64>,
-    /// Can contain `null` for locations where the model lacks this value.
-    precipitation_probability_max: Vec<Option<f64>>,
-}
-
-// ---------------------------------------------------------------------------
-// Location lookup
-// ---------------------------------------------------------------------------
 
 /// Works out which location to report weather for.
 ///
@@ -490,167 +311,6 @@ fn join_place(city: &str, region: Option<&str>) -> String {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Forecast
-// ---------------------------------------------------------------------------
-
-/// Fetches current conditions and today's forecast for a location.
-///
-/// # Arguments
-///
-/// * `client` - Shared HTTP client.
-/// * `location` - Where to fetch weather for.
-/// * `units` - Imperial or metric.
-///
-/// # Returns
-///
-/// A populated [`Weather`].
-///
-/// # Errors
-///
-/// * [`ReportError::Http`] if the request fails or returns an error status.
-/// * Any error from [`parse_forecast`].
-pub fn fetch_weather(client: &WebClient, location: &Location, units: Units) -> Result<Weather> {
-    let (temp_unit, wind_unit) = units.api_params();
-    let lat = location.latitude.to_string();
-    let lon = location.longitude.to_string();
-
-    let body = client
-        .get(&client.endpoints().forecast)
-        .query(&[
-            ("latitude", lat.as_str()),
-            ("longitude", lon.as_str()),
-            (
-                "current",
-                "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",
-            ),
-            ("daily", "temperature_2m_max,temperature_2m_min,precipitation_probability_max"),
-            ("temperature_unit", temp_unit),
-            ("wind_speed_unit", wind_unit),
-            // "auto" makes "today" mean today in the location's own time zone.
-            ("timezone", "auto"),
-            ("forecast_days", "1"),
-        ])
-        .send()?
-        .error_for_status()?
-        .bytes()?;
-    parse_forecast(&body, location, units)
-}
-
-/// Reads current conditions and today's forecast from an Open-Meteo response.
-///
-/// # Arguments
-///
-/// * `body` - The raw JSON response.
-/// * `location` - Where the forecast is for (copied into the result).
-/// * `units` - The units the response was requested in.
-///
-/// # Returns
-///
-/// A populated [`Weather`].
-///
-/// # Errors
-///
-/// * [`ReportError::Json`] if `body` is not the expected JSON shape.
-/// * [`ReportError::UnexpectedResponse`] if the daily forecast arrays are empty.
-pub fn parse_forecast(body: &[u8], location: &Location, units: Units) -> Result<Weather> {
-    let forecast: ForecastResponse = serde_json::from_slice(body)?;
-
-    // Today's values are the first element of each daily array.
-    let (Some(&high), Some(&low)) = (
-        forecast.daily.temperature_2m_max.first(),
-        forecast.daily.temperature_2m_min.first(),
-    ) else {
-        return Err(ReportError::UnexpectedResponse {
-            service: "Open-Meteo",
-            detail: "daily forecast was empty".into(),
-        });
-    };
-
-    Ok(Weather {
-        location: location.clone(),
-        units,
-        temperature: forecast.current.temperature_2m,
-        feels_like: forecast.current.apparent_temperature,
-        humidity: forecast.current.relative_humidity_2m,
-        wind_speed: forecast.current.wind_speed_10m,
-        condition: describe_weather_code(forecast.current.weather_code),
-        high,
-        low,
-        precip_chance: forecast
-            .daily
-            .precipitation_probability_max
-            .first()
-            .copied()
-            .flatten(),
-    })
-}
-
-/// Convenience wrapper: resolve the location, then fetch its weather.
-///
-/// # Arguments
-///
-/// * `client` - Shared HTTP client.
-/// * `city` - Optional user-supplied city (see [`resolve_location`]).
-/// * `units` - Imperial or metric.
-///
-/// # Returns
-///
-/// A populated [`Weather`].
-///
-/// # Errors
-///
-/// Any error from [`resolve_location`] or [`fetch_weather`].
-pub fn current_weather(client: &WebClient, city: Option<&str>, units: Units) -> Result<Weather> {
-    let location = resolve_location(client, city)?;
-    fetch_weather(client, &location, units)
-}
-
-/// Translates a WMO weather interpretation code into plain English.
-///
-/// Code table: <https://open-meteo.com/en/docs> ("WMO Weather interpretation codes").
-///
-/// # Arguments
-///
-/// * `code` - WMO weather code reported by Open-Meteo.
-///
-/// # Returns
-///
-/// A short description such as `"Light rain"`. Unknown codes return
-/// `"Unknown conditions"` rather than failing.
-///
-/// # Errors
-///
-/// None; this function cannot fail.
-pub fn describe_weather_code(code: u16) -> &'static str {
-    match code {
-        0 => "Clear sky",
-        1 => "Mainly clear",
-        2 => "Partly cloudy",
-        3 => "Overcast",
-        45 | 48 => "Foggy",
-        51 => "Light drizzle",
-        53 => "Drizzle",
-        55 => "Heavy drizzle",
-        56 | 57 => "Freezing drizzle",
-        61 => "Light rain",
-        63 => "Rain",
-        65 => "Heavy rain",
-        66 | 67 => "Freezing rain",
-        71 => "Light snow",
-        73 => "Snow",
-        75 => "Heavy snow",
-        77 => "Snow grains",
-        80 => "Light rain showers",
-        81 => "Rain showers",
-        82 => "Violent rain showers",
-        85 | 86 => "Snow showers",
-        95 => "Thunderstorms",
-        96 | 99 => "Thunderstorms with hail",
-        _ => "Unknown conditions",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -660,44 +320,12 @@ mod tests {
 
     use crate::http::mock_client;
 
-    /// Verifies known and unknown WMO codes map to sensible text.
-    #[test]
-    fn weather_codes() {
-        assert_eq!(describe_weather_code(0), "Clear sky");
-        assert_eq!(describe_weather_code(63), "Rain");
-        assert_eq!(describe_weather_code(999), "Unknown conditions");
-    }
-
     /// Verifies place names are joined correctly with and without a region.
     #[test]
     fn place_names() {
         assert_eq!(join_place("Austin", Some("Texas")), "Austin, Texas");
         assert_eq!(join_place("Paris", Some("")), "Paris");
         assert_eq!(join_place("Paris", None), "Paris");
-    }
-
-    /// Verifies the spoken summary omits precipitation when it is unknown.
-    #[test]
-    fn spoken_summary_without_precip() {
-        let w = Weather {
-            location: Location {
-                name: "Testville".into(),
-                latitude: 0.0,
-                longitude: 0.0,
-            },
-            units: Units::Imperial,
-            temperature: 61.6,
-            feels_like: 60.2,
-            humidity: 50.0,
-            wind_speed: 5.0,
-            condition: "Partly cloudy",
-            high: 75.0,
-            low: 55.0,
-            precip_chance: None,
-        };
-        let text = w.spoken();
-        assert!(text.contains("62 degrees and partly cloudy"));
-        assert!(!text.contains("precipitation"));
     }
 
     /// Verifies a successful ipwho.is response becomes a named location.
@@ -816,61 +444,5 @@ mod tests {
             message.contains("503") && message.contains("quota"),
             "{message}"
         );
-    }
-
-    /// Verifies the forecast request carries the unit choice and is parsed.
-    #[test]
-    fn forecast_parses_with_metric_units() {
-        let server = MockServer::start();
-        let forecast = server.mock(|when, then| {
-            when.method(GET)
-                .path("/forecast")
-                .query_param("temperature_unit", "celsius")
-                .query_param("wind_speed_unit", "kmh");
-            then.status(200).json_body(json!({
-                "current": {"temperature_2m": 18.4, "apparent_temperature": 17.0,
-                    "relative_humidity_2m": 60.0, "weather_code": 2, "wind_speed_10m": 11.0},
-                "daily": {"temperature_2m_max": [21.0], "temperature_2m_min": [12.0],
-                    "precipitation_probability_max": [null]}
-            }));
-        });
-        let client = mock_client(&server.base_url());
-        let location = Location {
-            name: "Testville".into(),
-            latitude: 1.0,
-            longitude: 2.0,
-        };
-
-        let weather = fetch_weather(&client, &location, Units::Metric).expect("parsed");
-
-        forecast.assert();
-        assert_eq!(weather.condition, "Partly cloudy");
-        assert_eq!((weather.high, weather.low), (21.0, 12.0));
-        assert_eq!(weather.precip_chance, None);
-    }
-
-    /// Verifies an empty daily forecast is reported instead of panicking.
-    #[test]
-    fn forecast_empty_daily() {
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(GET).path("/forecast");
-            then.status(200).json_body(json!({
-                "current": {"temperature_2m": 0.0, "apparent_temperature": 0.0,
-                    "relative_humidity_2m": 0.0, "weather_code": 0, "wind_speed_10m": 0.0},
-                "daily": {"temperature_2m_max": [], "temperature_2m_min": [],
-                    "precipitation_probability_max": []}
-            }));
-        });
-        let client = mock_client(&server.base_url());
-        let location = Location {
-            name: "Testville".into(),
-            latitude: 0.0,
-            longitude: 0.0,
-        };
-
-        let err = fetch_weather(&client, &location, Units::Imperial).expect_err("empty");
-
-        assert!(matches!(err, ReportError::UnexpectedResponse { .. }));
     }
 }
