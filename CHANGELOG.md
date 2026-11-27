@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - Service URLs live in one `Endpoints` struct, passed with the shared HTTP client
   (`WebClient`), so the fetch code can be pointed at a mock server.
+- The speech thread drives the engine through a `SpeechEngine` trait, so it can
+  be tested without audio. Speaking behavior is unchanged.
 
 ### Added
 
@@ -19,6 +21,8 @@ All notable changes to this project are documented here. The format follows
   a total outage, and the spoken text of each section.
 - Command-line tests: defaults, every `DAYBREAK_*` variable, flags overriding
   variables, and the 1-10 range on `--headlines`.
+- Speech tests with a fake engine: progress events, stop, replacing playback,
+  engine errors, engines without status polling, and shutdown.
 
 ## [0.1.0] - 2026-11-27
 
