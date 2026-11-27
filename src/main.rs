@@ -42,6 +42,8 @@ mod quote;
 mod report;
 mod speech;
 mod stocks;
+#[cfg(test)]
+mod test_support;
 mod theme;
 mod weather;
 mod word;

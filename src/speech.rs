@@ -550,18 +550,15 @@ fn wait_for_command(commands: &Receiver<Command>, timeout: Duration) -> WaitOutc
     }
 }
 
+/// A silent speech engine for tests, shared with the GUI tests.
 #[cfg(test)]
-mod tests {
+pub(crate) mod fake {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex};
-
-    /// Longest a test waits for the speech thread before failing.
-    const DEADLINE: Duration = Duration::from_secs(3);
+    use std::sync::{Arc, Mutex, MutexGuard};
 
     /// How the fake engine behaves.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum Behavior {
+    pub(crate) enum Behavior {
         /// Every line finishes as soon as it starts.
         Instant,
         /// A line keeps "speaking" until the engine is stopped.
@@ -574,9 +571,11 @@ mod tests {
 
     /// What the fake engine was asked to do, shared with the test.
     #[derive(Debug, Default)]
-    struct Calls {
-        spoken: Vec<String>,
-        stops: usize,
+    pub(crate) struct Calls {
+        /// Every line passed to `speak`, in order.
+        pub(crate) spoken: Vec<String>,
+        /// How many times `stop` was called.
+        pub(crate) stops: usize,
     }
 
     /// A speech engine that records calls instead of making sound.
@@ -584,6 +583,58 @@ mod tests {
         behavior: Behavior,
         calls: Arc<Mutex<Calls>>,
         speaking: bool,
+    }
+
+    /// Starts a speech thread backed by a fake engine.
+    ///
+    /// # Arguments
+    ///
+    /// * `behavior` - How the engine responds.
+    /// * `notify` - Called after every event, as with [`SpeechController::spawn`].
+    ///
+    /// # Returns
+    ///
+    /// The controller and the engine's shared call log.
+    ///
+    /// # Errors
+    ///
+    /// None; panics only if the thread cannot start, which fails the test anyway.
+    pub(crate) fn spawn(
+        behavior: Behavior,
+        notify: impl Fn() + Send + 'static,
+    ) -> (SpeechController, Arc<Mutex<Calls>>) {
+        let calls = Arc::new(Mutex::new(Calls::default()));
+        // `Arc::clone` makes a second handle to the same data for the thread to own.
+        let engine_calls = Arc::clone(&calls);
+        let controller = SpeechController::spawn_with(
+            move || {
+                Ok(FakeEngine {
+                    behavior,
+                    calls: engine_calls,
+                    speaking: false,
+                })
+            },
+            notify,
+        )
+        .expect("fake engine starts");
+        (controller, calls)
+    }
+
+    /// Locks the shared call log (a poisoned lock means another assertion already failed).
+    ///
+    /// # Arguments
+    ///
+    /// * `calls` - The call log from [`spawn`].
+    ///
+    /// # Returns
+    ///
+    /// A guard giving access to the log until it is dropped.
+    ///
+    /// # Errors
+    ///
+    /// None; panics if another thread panicked while holding the lock.
+    pub(crate) fn lock(calls: &Mutex<Calls>) -> MutexGuard<'_, Calls> {
+        calls.lock().expect("call log lock")
     }
 
     impl SpeechEngine for FakeEngine {
@@ -619,11 +670,17 @@ mod tests {
             }
         }
     }
+}
 
-    /// Locks the shared call log (a poisoned lock means another assertion already failed).
-    fn lock(calls: &Mutex<Calls>) -> std::sync::MutexGuard<'_, Calls> {
-        calls.lock().expect("call log lock")
-    }
+#[cfg(test)]
+mod tests {
+    use super::fake::{self, Behavior, Calls, lock};
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    /// Longest a test waits for the speech thread before failing.
+    const DEADLINE: Duration = Duration::from_secs(3);
 
     /// A running controller plus what its fake engine and `notify` callback saw.
     struct Harness {
@@ -632,27 +689,13 @@ mod tests {
         notifications: Arc<AtomicUsize>,
     }
 
-    /// Starts a speech thread backed by a fake engine.
+    /// Starts a speech thread backed by a fake engine, counting notifications.
     fn start(behavior: Behavior) -> Harness {
-        let calls = Arc::new(Mutex::new(Calls::default()));
         let notifications = Arc::new(AtomicUsize::new(0));
-        // `Arc::clone` makes a second handle to the same data for the thread to own.
-        let engine_calls = Arc::clone(&calls);
         let notify_count = Arc::clone(&notifications);
-
-        let controller = SpeechController::spawn_with(
-            move || {
-                Ok(FakeEngine {
-                    behavior,
-                    calls: engine_calls,
-                    speaking: false,
-                })
-            },
-            move || {
-                notify_count.fetch_add(1, Ordering::SeqCst);
-            },
-        )
-        .expect("fake engine starts");
+        let (controller, calls) = fake::spawn(behavior, move || {
+            notify_count.fetch_add(1, Ordering::SeqCst);
+        });
 
         Harness {
             controller,
@@ -682,7 +725,8 @@ mod tests {
     #[test]
     fn engine_failure_is_reported_at_spawn() {
         let result = SpeechController::spawn_with(
-            || Err::<FakeEngine, _>(ReportError::Speech("no voices".into())),
+            // The engine type is only named, never built, because opening fails.
+            || Err::<SystemEngine, _>(ReportError::Speech("no voices".into())),
             || {},
         );
 

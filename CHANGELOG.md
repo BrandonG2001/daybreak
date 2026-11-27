@@ -23,6 +23,9 @@ All notable changes to this project are documented here. The format follows
   variables, and the 1-10 range on `--headlines`.
 - Speech tests with a fake engine: progress events, stop, replacing playback,
   engine errors, engines without status polling, and shutdown.
+- GUI tests (`egui_kittest`): loading then every card, "Unavailable" states,
+  Read aloud / Stop, autoplay, audio off, Refresh, the theme picker, and
+  Ctrl+scroll zoom.
 
 ## [0.1.0] - 2026-11-27
 

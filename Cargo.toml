@@ -39,6 +39,8 @@ tts = "0.26"
 [dev-dependencies]
 # Local mock HTTP server, so fetch code is tested without the live APIs.
 httpmock = "0.9"
+# Headless GUI tests: drives the real window through its accessibility tree.
+egui_kittest = { version = "0.37", features = ["eframe"] }
 # Parses sample API responses in unit tests (already a transitive dependency of reqwest).
 serde_json = "1"
 

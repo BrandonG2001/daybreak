@@ -93,7 +93,8 @@ cargo test
 ```
 
 Network code is tested against a local mock server (`httpmock`), so the tests
-need no internet connection and never call the live services.
+need no internet connection and never call the live services. The window is
+tested headlessly with `egui_kittest`, and speech with a silent fake engine.
 
 ## Audio requirements
 

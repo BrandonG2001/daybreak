@@ -3,7 +3,7 @@
 //! ## How egui works (quick primer)
 //!
 //! egui is an *immediate-mode* GUI: instead of building widgets once and
-//! wiring up callbacks, [`DaybreakApp::ui`] redraws the whole window from
+//! wiring up callbacks, the `ui` method of [`DaybreakApp`] redraws the whole window from
 //! the current app state every frame. A button is just
 //! `if ui.button("Refresh").clicked() { ... }`. egui only redraws when
 //! something changes (mouse movement, or a background thread calling
@@ -124,12 +124,41 @@ impl DaybreakApp {
         options: ReportOptions,
         settings: AppSettings,
     ) -> Self {
+        Self::with_speech(cc, client, options, settings, |ctx| {
+            // The speech thread wakes the GUI whenever it has news.
+            SpeechController::spawn(move || ctx.request_repaint())
+        })
+    }
+
+    /// Creates the app with a custom speech engine (tests use a silent one).
+    ///
+    /// # Arguments
+    ///
+    /// * `cc` - eframe's creation context.
+    /// * `client` - Shared HTTP client.
+    /// * `options` - User preferences for the report.
+    /// * `settings` - Audio, autoplay, and theme settings for the window.
+    /// * `open_speech` - Starts the speech thread; given a handle to the egui
+    ///   context so it can wake the GUI. Only called when audio is on.
+    ///
+    /// # Returns
+    ///
+    /// The initialized [`DaybreakApp`].
+    ///
+    /// # Errors
+    ///
+    /// None returned; see [`Self::new`].
+    fn with_speech(
+        cc: &eframe::CreationContext<'_>,
+        client: WebClient,
+        options: ReportOptions,
+        settings: AppSettings,
+        open_speech: impl FnOnce(egui::Context) -> crate::error::Result<SpeechController>,
+    ) -> Self {
         settings.theme.apply(&cc.egui_ctx);
 
         let (speech, speech_error) = if settings.audio {
-            // The speech thread wakes the GUI whenever it has news.
-            let ctx = cc.egui_ctx.clone();
-            match SpeechController::spawn(move || ctx.request_repaint()) {
+            match open_speech(cc.egui_ctx.clone()) {
                 Ok(controller) => (Some(controller), None),
                 Err(e) => (None, Some(e.to_string())),
             }
@@ -1061,6 +1090,234 @@ fn down_color(ui: &Ui) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
+
+    use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
+    use egui_kittest::Harness;
+    // `Queryable` adds the `get_by_label`-style lookups; `NodeT` exposes a
+    // node's accessibility state (e.g. whether a button is disabled).
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use httpmock::MockServer;
+
+    use crate::http::mock_client;
+    use crate::speech::fake::{self, Behavior};
+    use crate::stocks::INDICES;
+    use crate::test_support::{mock_all_services, options_for};
+
+    /// The app under test, driven headlessly frame by frame.
+    type App = Harness<'static, DaybreakApp>;
+
+    /// Longest a test waits for the background threads before failing.
+    const DEADLINE: Duration = Duration::from_secs(5);
+
+    /// Message shown while the report loads.
+    const LOADING: &str = "Gathering your morning report…";
+
+    /// Settings with audio on but no automatic reading.
+    const AUDIO_MANUAL: AppSettings = AppSettings {
+        audio: true,
+        autoplay: false,
+        theme: Theme::Dark,
+    };
+
+    /// Opens the window against `server`, with a silent engine that keeps
+    /// "speaking" each line until stopped.
+    fn open_app(server: &MockServer, settings: AppSettings) -> App {
+        let client = mock_client(&server.base_url());
+        let options = options_for(server);
+        Harness::builder()
+            // Tall enough that every card fits without scrolling.
+            .with_size([760.0, 1600.0])
+            .build_eframe(move |cc| {
+                DaybreakApp::with_speech(cc, client, options, settings, |ctx| {
+                    Ok(fake::spawn(Behavior::Busy, move || ctx.request_repaint()).0)
+                })
+            })
+    }
+
+    /// Runs frames until `label` is on screen.
+    ///
+    /// The harness's own `run` stops at a fixed number of frames, but the
+    /// loader and speech threads work in real time, so this keeps stepping
+    /// (with short sleeps) until they have delivered.
+    fn step_until_shown(app: &mut App, label: &str) {
+        let started = Instant::now();
+        while app.query_by_label(label).is_none() {
+            assert!(started.elapsed() < DEADLINE, "\"{label}\" never appeared");
+            app.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Opens the window and waits for the report to load.
+    fn open_loaded(server: &MockServer, settings: AppSettings) -> App {
+        let mut app = open_app(server, settings);
+        step_until_shown(&mut app, Section::Markets.title());
+        app
+    }
+
+    /// Verifies the loading message, then every card with its live data.
+    #[test]
+    fn cards_render_after_loading() {
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::from_millis(100));
+        let mut app = open_app(&server, AUDIO_MANUAL);
+
+        assert!(app.query_by_label(LOADING).is_some());
+        step_until_shown(&mut app, Section::Markets.title());
+
+        for section in [
+            Section::Weather,
+            Section::News,
+            Section::Quote,
+            Section::Word,
+            Section::Markets,
+        ] {
+            assert!(app.query_by_label(section.title()).is_some(), "{section:?}");
+        }
+        // The greeting depends on the real clock, so only the name is fixed.
+        assert!(app.query_by_label_contains(", Sam!").is_some());
+        for text in ["Austin, Texas", "Clear sky", "Big news", "“Stay curious.”"] {
+            assert!(app.query_by_label(text).is_some(), "{text}");
+        }
+        for index in INDICES {
+            assert!(app.query_by_label(index.name).is_some(), "{}", index.name);
+        }
+        assert!(app.query_by_label(LOADING).is_none());
+    }
+
+    /// Verifies failed sections say "Unavailable" while the rest still render.
+    #[test]
+    fn failed_sections_show_unavailable() {
+        let server = MockServer::start();
+        server.mock(|_when, then| {
+            then.status(500);
+        });
+        let app = open_loaded(&server, AUDIO_MANUAL);
+
+        // Weather and news each show "Unavailable: <reason>".
+        assert_eq!(app.query_all_by_label_contains("Unavailable: ").count(), 2);
+        // Every market row says "unavailable".
+        assert_eq!(app.query_all_by_label("unavailable").count(), INDICES.len());
+        assert!(
+            app.query_by_label("Offline quote: ZenQuotes was unavailable.")
+                .is_some()
+        );
+        assert!(app.query_by_label(Section::Word.title()).is_some());
+    }
+
+    /// Verifies "Read aloud" becomes "Stop" while reading, and back again.
+    #[test]
+    fn read_aloud_toggles_with_stop() {
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::ZERO);
+        let mut app = open_loaded(&server, AUDIO_MANUAL);
+
+        app.get_by_label("Read aloud").click();
+        step_until_shown(&mut app, "Stop");
+        assert!(app.query_by_label("Reading: Greeting").is_some());
+        assert!(app.query_by_label("Read aloud").is_none());
+
+        app.get_by_label("Stop").click();
+        step_until_shown(&mut app, "Read aloud");
+        assert!(app.query_by_label_contains("Reading:").is_none());
+    }
+
+    /// Verifies autoplay starts reading as soon as the report arrives.
+    #[test]
+    fn autoplay_starts_reading() {
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::ZERO);
+        let settings = AppSettings {
+            autoplay: true,
+            ..AUDIO_MANUAL
+        };
+
+        let mut app = open_loaded(&server, settings);
+
+        step_until_shown(&mut app, "Stop");
+    }
+
+    /// Verifies the header says "Audio off" and offers no reading when audio is disabled.
+    #[test]
+    fn audio_off_hides_read_aloud() {
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::ZERO);
+        let settings = AppSettings {
+            audio: false,
+            autoplay: true,
+            theme: Theme::Dark,
+        };
+
+        let app = open_loaded(&server, settings);
+
+        assert!(app.query_by_label("Audio off").is_some());
+        assert!(app.query_by_label("Read aloud").is_none());
+        assert!(app.query_by_label("Stop").is_none());
+    }
+
+    /// Verifies Refresh reloads the report and is disabled while it loads.
+    #[test]
+    fn refresh_reloads_report() {
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::from_millis(150));
+        let mut app = open_loaded(&server, AUDIO_MANUAL);
+
+        app.get_by_label("Refresh").click();
+        // The click lands mid-frame, after the header was drawn, so the
+        // disabled button only appears on the following frame.
+        app.run_steps(2);
+
+        assert!(app.query_by_label(LOADING).is_some());
+        assert!(app.get_by_label("Refresh").accesskit_node().is_disabled());
+        step_until_shown(&mut app, Section::Markets.title());
+        assert!(!app.get_by_label("Refresh").accesskit_node().is_disabled());
+    }
+
+    /// Verifies picking a theme in the header applies it to the window.
+    #[test]
+    fn theme_picker_applies_theme() {
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::ZERO);
+        let mut app = open_loaded(&server, AUDIO_MANUAL);
+        assert!(app.ctx.global_style().visuals.dark_mode);
+
+        // The picker has no label of its own; it exposes the selected theme as its value.
+        app.get_by_value(&Theme::Dark.to_string()).click();
+        // The popup opens on the frame after the click.
+        app.run_steps(2);
+        app.get_by_label(&Theme::Light.to_string()).click();
+        app.run_steps(2);
+
+        assert_eq!(app.state().theme, Theme::Light);
+        assert!(app.query_by_value(&Theme::Light.to_string()).is_some());
+        assert!(!app.ctx.global_style().visuals.dark_mode);
+    }
+
+    /// Verifies Ctrl+scroll-wheel zooms in and out.
+    #[test]
+    fn ctrl_scroll_zooms() {
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::ZERO);
+        let mut app = open_loaded(&server, AUDIO_MANUAL);
+        let ctrl_wheel = |lines: f32| Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, lines),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Wheel,
+            modifiers: Modifiers::CTRL,
+        };
+
+        // egui smooths wheel input over several frames, so step a few times.
+        app.event(ctrl_wheel(1.0));
+        app.run_steps(30);
+        let zoomed_in = app.ctx.zoom_factor();
+        app.event(ctrl_wheel(-2.0));
+        app.run_steps(30);
+
+        assert!(zoomed_in > 1.0, "zoom after scrolling up: {zoomed_in}");
+        assert!(app.ctx.zoom_factor() < zoomed_in);
+    }
 
     /// Verifies section titles are converted to sentence case.
     #[test]
