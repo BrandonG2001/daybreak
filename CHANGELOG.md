@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
 
 - Mock-server tests (`httpmock`) for weather, location, news, quote and market
   fetching, covering success and failure responses without the live APIs.
+- Report tests: every section filled from a mock server, parallel fetching,
+  a total outage, and the spoken text of each section.
 
 ## [0.1.0] - 2026-11-27
 

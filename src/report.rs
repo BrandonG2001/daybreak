@@ -239,3 +239,205 @@ impl MorningReport {
 
 /// Sign-off line shown and spoken at the very end of the report.
 pub const CLOSING_LINE: &str = "That's your morning report. Have a great day!";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    use chrono::TimeZone;
+    use httpmock::Method::GET;
+    use httpmock::MockServer;
+    use serde_json::json;
+
+    use crate::http::mock_client;
+    use crate::stocks::INDICES;
+
+    /// RSS feed served by the mock news endpoint.
+    const FEED: &str = r#"<?xml version="1.0"?>
+<rss version="2.0"><channel><title>Test Feed</title><link>https://example.com</link>
+<description>d</description>
+<item><title>Big news - Reuters</title><source url="https://reuters.com">Reuters</source></item>
+</channel></rss>"#;
+
+    /// Friday 2026-11-27 at 08:00 local time: a fixed "now" for every test.
+    fn morning() -> DateTime<Local> {
+        Local
+            .with_ymd_and_hms(2026, 11, 27, 8, 0, 0)
+            .single()
+            .expect("unambiguous local time")
+    }
+
+    /// Report options that send every request to `server`.
+    fn options_for(server: &MockServer) -> ReportOptions {
+        ReportOptions {
+            name: Some("Sam".into()),
+            city: Some("Austin".into()),
+            units: Units::Imperial,
+            headline_count: 3,
+            news_feed: server.url("/feed"),
+        }
+    }
+
+    /// Makes every service on `server` answer successfully after `delay`.
+    ///
+    /// Each market index costs 10.0 against a previous close of 9.0.
+    fn mock_all_services(server: &MockServer, delay: Duration) {
+        server.mock(|when, then| {
+            when.method(GET).path("/geocode");
+            then.delay(delay)
+                .json_body(json!({"results": [{"name": "Austin",
+                "latitude": 30.27, "longitude": -97.74, "admin1": "Texas"}]}));
+        });
+        server.mock(|when, then| {
+            when.method(GET).path("/forecast");
+            then.delay(delay).json_body(json!({
+                "current": {"temperature_2m": 70.2, "apparent_temperature": 69.0,
+                    "relative_humidity_2m": 40.0, "weather_code": 0, "wind_speed_10m": 5.0},
+                "daily": {"temperature_2m_max": [80.0], "temperature_2m_min": [60.0],
+                    "precipitation_probability_max": [10.0]}
+            }));
+        });
+        server.mock(|when, then| {
+            when.method(GET).path("/feed");
+            then.delay(delay).body(FEED);
+        });
+        server.mock(|when, then| {
+            when.method(GET).path("/quote");
+            then.delay(delay)
+                .json_body(json!([{"q": "Stay curious.", "a": "Someone"}]));
+        });
+        server.mock(|when, then| {
+            when.method(GET).path_prefix("/chart/");
+            then.delay(delay)
+                .json_body(json!({"chart": {"result": [{"meta": {
+                "regularMarketPrice": 10.0, "chartPreviousClose": 9.0
+            }}], "error": null}}));
+        });
+    }
+
+    /// Verifies a fully working network fills every section with live data.
+    #[test]
+    fn gather_fills_every_section() {
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::ZERO);
+        let client = mock_client(&server.base_url());
+
+        let report = MorningReport::gather(&client, &options_for(&server), morning());
+
+        assert_eq!(report.greeting, "Good morning, Sam!");
+        assert_eq!(
+            report.weather.as_ref().expect("weather").location.name,
+            "Austin, Texas"
+        );
+        assert_eq!(report.news.as_ref().expect("news").headlines.len(), 1);
+        assert!(!report.quote.is_fallback);
+        assert_eq!(report.markets.len(), INDICES.len());
+        assert!(report.markets.iter().all(|(_, result)| result.is_ok()));
+    }
+
+    /// Verifies the sections are fetched at the same time, not one after another.
+    ///
+    /// Every response takes 300 ms. Sequentially the eight requests (geocode,
+    /// forecast, feed, quote, four indices) would take 2.4 s; in parallel the
+    /// longest chain is weather's two requests, about 0.6 s.
+    #[test]
+    fn gather_fetches_in_parallel() {
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::from_millis(300));
+        let client = mock_client(&server.base_url());
+
+        let started = Instant::now();
+        let report = MorningReport::gather(&client, &options_for(&server), morning());
+        let elapsed = started.elapsed();
+
+        assert!(report.weather.is_ok() && report.news.is_ok());
+        assert!(elapsed < Duration::from_millis(1500), "took {elapsed:?}");
+    }
+
+    /// Verifies every section degrades gracefully when every service fails.
+    #[test]
+    fn gather_survives_total_outage() {
+        let server = MockServer::start();
+        // No conditions: this mock answers every request with a server error.
+        server.mock(|_when, then| {
+            then.status(500);
+        });
+        let client = mock_client(&server.base_url());
+
+        let report = MorningReport::gather(&client, &options_for(&server), morning());
+
+        assert!(report.weather.is_err());
+        assert!(report.news.is_err());
+        assert!(report.quote.is_fallback);
+        assert_eq!(report.markets.len(), INDICES.len());
+        assert!(report.markets.iter().all(|(_, result)| result.is_err()));
+        assert_eq!(
+            report.speech_for(Section::Weather),
+            "Sorry, I couldn't get the weather right now."
+        );
+        assert_eq!(
+            report.speech_for(Section::News),
+            "Sorry, I couldn't get the news headlines right now."
+        );
+        assert_eq!(
+            report.speech_for(Section::Markets),
+            "Sorry, I couldn't get market data right now."
+        );
+    }
+
+    /// Verifies the spoken text of every section when all data is live.
+    #[test]
+    fn speech_for_every_section() {
+        let server = MockServer::start();
+        mock_all_services(&server, Duration::ZERO);
+        let client = mock_client(&server.base_url());
+        let report = MorningReport::gather(&client, &options_for(&server), morning());
+
+        // `Section::ALL` drives the loop and the match has no `_` arm, so adding
+        // a section without an expectation here fails to compile.
+        for section in Section::ALL {
+            let expected = match section {
+                Section::Greeting => "Good morning, Sam! Here is your morning report.",
+                Section::Date => "Today is Friday, November 27th, 2026.",
+                Section::Weather => "In Austin, Texas, it is currently 70 degrees and clear sky",
+                Section::News => "Here are today's top headlines. From Reuters: Big news.",
+                Section::Quote => "Your quote of the day is from Someone. Stay curious.",
+                Section::Word => "Your word of the day is ",
+                Section::Markets => "In the markets. The S and P 500 is at 10, up 11.11 percent.",
+            };
+            let spoken = report.speech_for(section);
+            assert!(spoken.starts_with(expected), "{section:?}: {spoken}");
+        }
+    }
+
+    /// Verifies a failed index is left out of the spoken market summary.
+    #[test]
+    fn markets_speech_skips_failed_index() {
+        let server = MockServer::start();
+        // Registered first, so it wins over the catch-all chart mock below.
+        server.mock(|when, then| {
+            when.method(GET).path("/chart/%5EGSPC");
+            then.status(429);
+        });
+        mock_all_services(&server, Duration::ZERO);
+        let client = mock_client(&server.base_url());
+        let report = MorningReport::gather(&client, &options_for(&server), morning());
+
+        let spoken = report.speech_for(Section::Markets);
+
+        assert!(spoken.starts_with("In the markets."), "{spoken}");
+        assert!(!spoken.contains("S and P 500"), "{spoken}");
+        assert!(spoken.contains(INDICES[1].spoken_name), "{spoken}");
+    }
+
+    /// Verifies section titles are distinct, since the GUI shows them as headings.
+    #[test]
+    fn section_titles_are_unique() {
+        let mut titles: Vec<_> = Section::ALL.iter().map(|section| section.title()).collect();
+        titles.sort_unstable();
+        titles.dedup();
+
+        assert_eq!(titles.len(), Section::ALL.len());
+    }
+}
