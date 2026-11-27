@@ -53,7 +53,7 @@ DAYBREAK_THEME=gray
 | Section  | Source                                         | If it fails                |
 |----------|------------------------------------------------|----------------------------|
 | Weather  | Open-Meteo (forecast + geocoding)              | Shows "Unavailable"        |
-| Location | ipapi.co, then ip-api.com (when no `--city`)   | Shows "Unavailable"        |
+| Location | ipapi.co, then ipwho.is (when no `--city`)     | Shows "Unavailable"        |
 | News     | RSS 2.0 feed (Google News by default)          | Shows "Unavailable"        |
 | Quote    | ZenQuotes                                      | Built-in quote list        |
 | Word     | Built-in list (`src/word.rs`)                  | n/a, works offline         |

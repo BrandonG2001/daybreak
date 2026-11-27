@@ -6,7 +6,7 @@
 //! 1. If a city was provided (`--city` or `DAYBREAK_CITY`), it is looked
 //!    up with Open-Meteo's geocoding API.
 //! 2. Otherwise the location is estimated from the machine's public IP address
-//!    (ipapi.co first, then ip-api.com as a backup).
+//!    (ipapi.co first, then ipwho.is as a backup; both over HTTPS).
 
 use clap::ValueEnum;
 use reqwest::blocking::Client;
@@ -20,8 +20,10 @@ const GEOCODE_URL: &str = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL: &str = "https://api.open-meteo.com/v1/forecast";
 /// Primary IP geolocation service (HTTPS).
 const IPAPI_CO_URL: &str = "https://ipapi.co/json/";
-/// Backup IP geolocation service (free tier is HTTP only).
-const IP_API_COM_URL: &str = "http://ip-api.com/json/";
+/// Backup IP geolocation service (HTTPS). `fields` trims the response to
+/// only what [`IpWhoIsResponse`] reads.
+const IPWHO_IS_URL: &str =
+    "https://ipwho.is/?fields=success,message,city,region,latitude,longitude";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -204,16 +206,16 @@ struct IpApiCoResponse {
     longitude: Option<f64>,
 }
 
-/// Response from ip-api.com.
+/// Response from ipwho.is.
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IpApiComResponse {
-    /// "success" or "fail".
-    status: String,
+struct IpWhoIsResponse {
+    /// `false` when the lookup failed; `message` then says why.
+    success: bool,
+    message: Option<String>,
     city: Option<String>,
-    region_name: Option<String>,
-    lat: Option<f64>,
-    lon: Option<f64>,
+    region: Option<String>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
 }
 
 /// Top-level Open-Meteo forecast response.
@@ -339,8 +341,9 @@ fn geocode_city(client: &Client, query: &str) -> Result<Location> {
 
 /// Estimates the user's location from their public IP address.
 ///
-/// Tries ipapi.co first and falls back to ip-api.com, because free
-/// geolocation services occasionally rate-limit or go offline.
+/// Tries ipapi.co first and falls back to ipwho.is, because free
+/// geolocation services occasionally rate-limit or go offline. Both are
+/// queried over HTTPS so the response cannot be tampered with in transit.
 ///
 /// # Arguments
 ///
@@ -355,15 +358,16 @@ fn geocode_city(client: &Client, query: &str) -> Result<Location> {
 /// [`ReportError::Location`] if both services fail; the message includes
 /// both underlying errors to aid troubleshooting.
 fn locate_by_ip(client: &Client) -> Result<Location> {
-    match locate_via_ipapi_co(client) {
-        Ok(location) => Ok(location),
-        Err(first_err) => locate_via_ip_api_com(client).map_err(|second_err| {
+    // `or_else` only runs the closure (the second request) if the first failed,
+    // like a lazy `a or b()` in Python.
+    locate_via_ipapi_co(client).or_else(|first_err| {
+        locate_via_ipwho_is(client).map_err(|second_err| {
             ReportError::Location(format!(
                 "IP lookup failed ({first_err}; {second_err}). \
                  Try passing --city \"Your City\" instead."
             ))
-        }),
-    }
+        })
+    })
 }
 
 /// Queries ipapi.co for the current IP's location.
@@ -386,23 +390,10 @@ fn locate_via_ipapi_co(client: &Client) -> Result<Location> {
         .send()?
         .error_for_status()?
         .json()?;
-    match (r.latitude, r.longitude) {
-        (Some(latitude), Some(longitude)) => Ok(Location {
-            name: join_place(
-                r.city.as_deref().unwrap_or("your area"),
-                r.region.as_deref(),
-            ),
-            latitude,
-            longitude,
-        }),
-        _ => Err(ReportError::UnexpectedResponse {
-            service: "ipapi.co",
-            detail: "response did not include coordinates".into(),
-        }),
-    }
+    ip_location("ipapi.co", r.city, r.region, r.latitude, r.longitude)
 }
 
-/// Queries ip-api.com for the current IP's location.
+/// Queries ipwho.is for the current IP's location.
 ///
 /// # Arguments
 ///
@@ -417,26 +408,76 @@ fn locate_via_ipapi_co(client: &Client) -> Result<Location> {
 /// * [`ReportError::Http`] on network/HTTP/JSON failure.
 /// * [`ReportError::UnexpectedResponse`] if the service reports failure or
 ///   omits coordinates.
-fn locate_via_ip_api_com(client: &Client) -> Result<Location> {
-    let r: IpApiComResponse = client
-        .get(IP_API_COM_URL)
+fn locate_via_ipwho_is(client: &Client) -> Result<Location> {
+    let r: IpWhoIsResponse = client
+        .get(IPWHO_IS_URL)
         .send()?
         .error_for_status()?
         .json()?;
-    match (r.status.as_str(), r.lat, r.lon) {
-        ("success", Some(latitude), Some(longitude)) => Ok(Location {
-            name: join_place(
-                r.city.as_deref().unwrap_or("your area"),
-                r.region_name.as_deref(),
-            ),
-            latitude,
-            longitude,
-        }),
-        _ => Err(ReportError::UnexpectedResponse {
-            service: "ip-api.com",
-            detail: format!("lookup status was \"{}\"", r.status),
-        }),
+    parse_ipwho_is(r)
+}
+
+/// Converts an ipwho.is response into a [`Location`].
+///
+/// # Arguments
+///
+/// * `r` - The decoded response (taken by value so its strings can be moved).
+///
+/// # Returns
+///
+/// The estimated [`Location`].
+///
+/// # Errors
+///
+/// [`ReportError::UnexpectedResponse`] if `success` is false or coordinates
+/// are missing.
+fn parse_ipwho_is(r: IpWhoIsResponse) -> Result<Location> {
+    if !r.success {
+        return Err(ReportError::UnexpectedResponse {
+            service: "ipwho.is",
+            detail: r.message.unwrap_or_else(|| "lookup failed".into()),
+        });
     }
+    ip_location("ipwho.is", r.city, r.region, r.latitude, r.longitude)
+}
+
+/// Builds a [`Location`] from the fields every IP geolocation service returns.
+///
+/// # Arguments
+///
+/// * `service` - Service name, used in the error message.
+/// * `city` - City name, if reported; `"your area"` is used otherwise.
+/// * `region` - State/province, if reported.
+/// * `latitude` - Latitude, if reported.
+/// * `longitude` - Longitude, if reported.
+///
+/// # Returns
+///
+/// The estimated [`Location`].
+///
+/// # Errors
+///
+/// [`ReportError::UnexpectedResponse`] if either coordinate is missing.
+fn ip_location(
+    service: &'static str,
+    city: Option<String>,
+    region: Option<String>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+) -> Result<Location> {
+    // `let ... else` destructures both Options at once, returning early if
+    // either is `None` (similar to a guard clause in Python).
+    let (Some(latitude), Some(longitude)) = (latitude, longitude) else {
+        return Err(ReportError::UnexpectedResponse {
+            service,
+            detail: "response did not include coordinates".into(),
+        });
+    };
+    Ok(Location {
+        name: join_place(city.as_deref().unwrap_or("your area"), region.as_deref()),
+        latitude,
+        longitude,
+    })
 }
 
 /// Joins a city and an optional region into a display name.
@@ -643,5 +684,45 @@ mod tests {
         let text = w.spoken();
         assert!(text.contains("62 degrees and partly cloudy"));
         assert!(!text.contains("precipitation"));
+    }
+
+    /// Verifies every IP geolocation URL uses HTTPS.
+    #[test]
+    fn ip_lookups_use_https() {
+        assert!(IPAPI_CO_URL.starts_with("https://"));
+        assert!(IPWHO_IS_URL.starts_with("https://"));
+    }
+
+    /// Verifies a successful ipwho.is response becomes a named location.
+    #[test]
+    fn ipwho_is_success() {
+        let json = r#"{"success":true,"city":"Dallas","region":"Texas",
+                       "latitude":32.78,"longitude":-96.80}"#;
+        let response: IpWhoIsResponse = serde_json::from_str(json).expect("valid JSON");
+
+        let location = parse_ipwho_is(response).expect("lookup succeeded");
+
+        assert_eq!(location.name, "Dallas, Texas");
+        assert_eq!((location.latitude, location.longitude), (32.78, -96.80));
+    }
+
+    /// Verifies an ipwho.is failure reports the service's own message.
+    #[test]
+    fn ipwho_is_failure() {
+        let json = r#"{"success":false,"message":"Reserved range"}"#;
+        let response: IpWhoIsResponse = serde_json::from_str(json).expect("valid JSON");
+
+        let err = parse_ipwho_is(response).expect_err("lookup failed");
+
+        assert!(err.to_string().contains("Reserved range"));
+    }
+
+    /// Verifies missing coordinates are an error and a missing city falls back.
+    #[test]
+    fn ip_location_fields() {
+        assert!(ip_location("test", None, None, Some(1.0), None).is_err());
+        let location =
+            ip_location("test", None, None, Some(1.0), Some(2.0)).expect("has coordinates");
+        assert_eq!(location.name, "your area");
     }
 }

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- IP-location fallback now uses ipwho.is over HTTPS instead of ip-api.com over
+  plain HTTP, so the location request cannot be read or altered in transit.
+
 ## [0.1.0] - 2026-11-26
 
 ### Added
