@@ -8,55 +8,23 @@
 //! 3. **Present** - each section is shown as a card, and (unless disabled)
 //!    the report is read aloud, highlighting each card as it is spoken.
 //!
-//! Module map:
-//!
-//! | Module      | Responsibility                                  |
-//! |-------------|-------------------------------------------------|
-//! | `cli`       | Command-line / environment-variable options      |
-//! | `error`     | Shared error type                                |
-//! | `http`      | Shared HTTP client and service endpoints         |
-//! | `greeting`  | Time-of-day greeting                             |
-//! | `date`      | Today's date and year progress                   |
-//! | `weather`   | Location lookup and Open-Meteo forecast          |
-//! | `news`      | RSS news headlines (Google News by default)      |
-//! | `quote`     | ZenQuotes quote of the day (with fallback)       |
-//! | `word`      | Built-in word of the day                         |
-//! | `stocks`    | Yahoo Finance index prices                       |
-//! | `report`    | Assembles all sections and their spoken text     |
-//! | `gui`       | The window: layout, cards, buttons               |
-//! | `speech`    | Background text-to-speech thread                 |
-//! | `theme`     | Dark / Light / Dark Blue / Gray color themes     |
+//! Every module lives in the `daybreak` library (`lib.rs`); this file only
+//! starts the window.
 
 // In release builds on Windows, don't open a console window behind the GUI.
 // (Debug builds keep the console so `println!`/errors are visible while developing.)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
-mod cli;
-mod date;
-mod error;
-mod greeting;
-mod gui;
-mod http;
-mod news;
-mod quote;
-mod report;
-mod speech;
-mod stocks;
-#[cfg(test)]
-mod test_support;
-mod theme;
-mod weather;
-mod word;
 
 use std::process::ExitCode;
 
 use clap::Parser;
 use eframe::egui;
 
-use crate::cli::Args;
-use crate::error::{ReportError, Result};
-use crate::gui::{APP_TITLE, AppSettings, DaybreakApp};
-use crate::report::ReportOptions;
+use daybreak::cli::Args;
+use daybreak::error::{ReportError, Result};
+use daybreak::gui::{APP_TITLE, AppSettings, DaybreakApp};
+use daybreak::http;
+use daybreak::report::ReportOptions;
 
 /// Window icon, embedded in the binary at compile time (`include_bytes!`
 /// works like reading the file once during the build).

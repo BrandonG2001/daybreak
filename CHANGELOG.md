@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
   (`WebClient`), so the fetch code can be pointed at a mock server.
 - The speech thread drives the engine through a `SpeechEngine` trait, so it can
   be tested without audio. Speaking behavior is unchanged.
+- The crate is now a `daybreak` library plus a thin binary, so benchmarks can
+  call it. Feed, forecast and chart parsing are separate public functions
+  (`news::parse_feed`, `weather::parse_forecast`, `stocks::parse_chart`).
+- Malformed forecast and market JSON is reported as `ReportError::Json`.
 
 ### Added
 
@@ -26,6 +30,8 @@ All notable changes to this project are documented here. The format follows
 - GUI tests (`egui_kittest`): loading then every card, "Unavailable" states,
   Read aloud / Stop, autoplay, audio off, Refresh, the theme picker, and
   Ctrl+scroll zoom.
+- Criterion benchmarks (`cargo bench`) for response parsing and spoken-report
+  assembly.
 
 ## [0.1.0] - 2026-11-27
 

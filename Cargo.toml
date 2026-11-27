@@ -6,6 +6,14 @@ description = "An audio and visual morning report: greeting, date, weather, news
 license = "MIT OR Apache-2.0"
 readme = "README.md"
 
+# `cargo bench` runs only the Criterion suite in `benches/`, not the unit tests.
+[lib]
+bench = false
+
+[[bin]]
+name = "daybreak"
+bench = false
+
 [dependencies]
 # Date and time handling (local time zone, formatting).
 chrono = "0.4"
@@ -29,6 +37,8 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 rss = { version = "2", default-features = false }
 # Deserializing JSON API responses into Rust structs.
 serde = { version = "1", features = ["derive"] }
+# Parses JSON bodies directly (reqwest already depends on it).
+serde_json = "1"
 # Loads DAYBREAK_* settings from an optional .env file.
 dotenvy = "0.15"
 # Ergonomic custom error type.
@@ -41,8 +51,14 @@ tts = "0.26"
 httpmock = "0.9"
 # Headless GUI tests: drives the real window through its accessibility tree.
 egui_kittest = { version = "0.37", features = ["eframe"] }
-# Parses sample API responses in unit tests (already a transitive dependency of reqwest).
-serde_json = "1"
+# Statistics-driven benchmarks (`cargo bench`); plots left out to keep builds lean.
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support", "rayon"] }
+
+[[bench]]
+# Parsing and report-assembly benchmarks: `cargo bench`.
+name = "report"
+# Criterion supplies its own `main`, so the built-in bench harness is off.
+harness = false
 
 [build-dependencies]
 # Embeds assets/icon.ico into Windows executables (no-op for other targets).

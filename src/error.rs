@@ -18,6 +18,10 @@ pub enum ReportError {
     #[error("network request failed: {0}")]
     Http(#[from] reqwest::Error),
 
+    /// A response body was not the JSON shape we expected.
+    #[error("invalid JSON response: {0}")]
+    Json(#[from] serde_json::Error),
+
     /// A web service answered, but the answer did not contain what we needed
     /// (missing fields, an error payload, an empty result list, etc.).
     #[error("unexpected response from {service}: {detail}")]

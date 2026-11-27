@@ -99,14 +99,41 @@ impl News {
 /// * [`ReportError::UnexpectedResponse`] if the response isn't valid RSS, or
 ///   contains no items with a title.
 pub fn fetch_headlines(client: &WebClient, feed_url: &str, count: usize) -> Result<News> {
-    let count = count.clamp(1, MAX_HEADLINE_COUNT);
     let body = client.get(feed_url).send()?.error_for_status()?.bytes()?;
+    parse_feed(&body, count)
+}
 
-    let channel =
-        rss::Channel::read_from(&body[..]).map_err(|e| ReportError::UnexpectedResponse {
-            service: "news feed",
-            detail: format!("not a valid RSS feed ({e})"),
-        })?;
+/// Reads up to `count` headlines from the bytes of an RSS 2.0 feed.
+///
+/// # Arguments
+///
+/// * `body` - The raw feed (XML).
+/// * `count` - How many headlines to return (clamped to 1..=[`MAX_HEADLINE_COUNT`]).
+///
+/// # Returns
+///
+/// A [`News`] with up to `count` headlines, skipping items without a title.
+///
+/// # Errors
+///
+/// [`ReportError::UnexpectedResponse`] if `body` isn't valid RSS, or contains
+/// no items with a title.
+///
+/// # Examples
+///
+/// ```
+/// let feed = br#"<rss version="2.0"><channel><title>Feed</title><link>l</link>
+/// <description>d</description><item><title>Hello</title></item></channel></rss>"#;
+/// let news = daybreak::news::parse_feed(feed, 3)?;
+/// assert_eq!(news.headlines[0].title, "Hello");
+/// # Ok::<(), daybreak::error::ReportError>(())
+/// ```
+pub fn parse_feed(body: &[u8], count: usize) -> Result<News> {
+    let count = count.clamp(1, MAX_HEADLINE_COUNT);
+    let channel = rss::Channel::read_from(body).map_err(|e| ReportError::UnexpectedResponse {
+        service: "news feed",
+        detail: format!("not a valid RSS feed ({e})"),
+    })?;
 
     let headlines: Vec<Headline> = channel
         .items()

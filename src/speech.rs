@@ -21,7 +21,7 @@
 //! The engine is created *on* the speech thread and never leaves it, because
 //! the underlying `Tts` type is not safe to share between threads.
 //!
-//! The thread talks to the engine only through the [`SpeechEngine`] trait, so
+//! The thread talks to the engine only through the private `SpeechEngine` trait, so
 //! tests can drive it with a fake engine instead of real audio.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};

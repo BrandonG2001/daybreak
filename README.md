@@ -64,6 +64,7 @@ DAYBREAK_THEME=gray
 ```
 src/
   main.rs      entry point: parse options → open the window
+  lib.rs       declares every module (the `daybreak` library)
   cli.rs       command-line options
   error.rs     shared ReportError type
   http.rs      shared HTTP client and service endpoints
@@ -72,6 +73,8 @@ src/
   speech.rs    background text-to-speech thread (play / stop / progress events)
   theme.rs     Dark / Light / Dark Blue / Gray color themes
   greeting.rs  date.rs  weather.rs  news.rs  quote.rs  word.rs  stocks.rs   one module per section
+benches/
+  report.rs    Criterion benchmarks: response parsing and spoken-report assembly
 ```
 
 `build.rs` embeds `assets/icon.ico` into Windows executables; `assets/icon.png`
@@ -95,6 +98,16 @@ cargo test
 Network code is tested against a local mock server (`httpmock`), so the tests
 need no internet connection and never call the live services. The window is
 tested headlessly with `egui_kittest`, and speech with a silent fake engine.
+
+## Benchmarks
+
+```sh
+cargo bench
+```
+
+Times the RSS, forecast and market parsers on realistic sample responses, and
+the assembly of every spoken line. Criterion compares each run with the last
+one and flags significant changes.
 
 ## Audio requirements
 

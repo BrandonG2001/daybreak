@@ -508,15 +508,14 @@ fn join_place(city: &str, region: Option<&str>) -> String {
 ///
 /// # Errors
 ///
-/// * [`ReportError::Http`] if the request fails or the JSON doesn't match the
-///   expected shape.
-/// * [`ReportError::UnexpectedResponse`] if the daily forecast arrays are empty.
+/// * [`ReportError::Http`] if the request fails or returns an error status.
+/// * Any error from [`parse_forecast`].
 pub fn fetch_weather(client: &WebClient, location: &Location, units: Units) -> Result<Weather> {
     let (temp_unit, wind_unit) = units.api_params();
     let lat = location.latitude.to_string();
     let lon = location.longitude.to_string();
 
-    let forecast: ForecastResponse = client
+    let body = client
         .get(&client.endpoints().forecast)
         .query(&[
             ("latitude", lat.as_str()),
@@ -534,7 +533,28 @@ pub fn fetch_weather(client: &WebClient, location: &Location, units: Units) -> R
         ])
         .send()?
         .error_for_status()?
-        .json()?;
+        .bytes()?;
+    parse_forecast(&body, location, units)
+}
+
+/// Reads current conditions and today's forecast from an Open-Meteo response.
+///
+/// # Arguments
+///
+/// * `body` - The raw JSON response.
+/// * `location` - Where the forecast is for (copied into the result).
+/// * `units` - The units the response was requested in.
+///
+/// # Returns
+///
+/// A populated [`Weather`].
+///
+/// # Errors
+///
+/// * [`ReportError::Json`] if `body` is not the expected JSON shape.
+/// * [`ReportError::UnexpectedResponse`] if the daily forecast arrays are empty.
+pub fn parse_forecast(body: &[u8], location: &Location, units: Units) -> Result<Weather> {
+    let forecast: ForecastResponse = serde_json::from_slice(body)?;
 
     // Today's values are the first element of each daily array.
     let (Some(&high), Some(&low)) = (

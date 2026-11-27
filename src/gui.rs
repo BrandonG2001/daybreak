@@ -28,7 +28,7 @@
 //!
 //! ## Background work
 //!
-//! * Data is gathered on a worker thread ([`DaybreakApp::start_loading`])
+//! * Data is gathered on a worker thread (`DaybreakApp::start_loading`)
 //!   and handed back through a channel, so the window never freezes.
 //! * Speech runs on its own thread (see [`crate::speech`]).
 

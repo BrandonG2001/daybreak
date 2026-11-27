@@ -187,10 +187,9 @@ struct ChartError {
 ///
 /// # Errors
 ///
-/// * [`ReportError::Http`] on network failure, non-success status (Yahoo
-///   returns 429 when rate-limiting), or unexpected JSON.
-/// * [`ReportError::UnexpectedResponse`] if Yahoo returns an error payload or
-///   omits the previous close.
+/// * [`ReportError::Http`] on network failure or a non-success status (Yahoo
+///   returns 429 when rate-limiting).
+/// * Any error from [`parse_chart`].
 pub fn fetch_index(client: &WebClient, index: MarketIndex) -> Result<IndexQuote> {
     // '^' must be percent-encoded in a URL path.
     let url = format!(
@@ -199,12 +198,45 @@ pub fn fetch_index(client: &WebClient, index: MarketIndex) -> Result<IndexQuote>
         index.symbol.replace('^', "%5E")
     );
 
-    let response: ChartResponse = client
+    let body = client
         .get(&url)
         .query(&[("range", "1d"), ("interval", "1d")])
         .send()?
         .error_for_status()?
-        .json()?;
+        .bytes()?;
+    parse_chart(&body, index)
+}
+
+/// Reads one index's quote from a Yahoo Finance chart response.
+///
+/// # Arguments
+///
+/// * `body` - The raw JSON response.
+/// * `index` - The index the response is for.
+///
+/// # Returns
+///
+/// An [`IndexQuote`] with the latest price and previous close.
+///
+/// # Errors
+///
+/// * [`ReportError::Json`] if `body` is not the expected JSON shape.
+/// * [`ReportError::UnexpectedResponse`] if Yahoo returned an error payload or
+///   omitted the previous close.
+///
+/// # Examples
+///
+/// ```
+/// use daybreak::stocks::{INDICES, parse_chart};
+///
+/// let body = br#"{"chart":{"result":[{"meta":{"regularMarketPrice":10.0,
+///     "chartPreviousClose":8.0}}],"error":null}}"#;
+/// let quote = parse_chart(body, INDICES[0])?;
+/// assert_eq!(quote.change_percent(), 25.0);
+/// # Ok::<(), daybreak::error::ReportError>(())
+/// ```
+pub fn parse_chart(body: &[u8], index: MarketIndex) -> Result<IndexQuote> {
+    let response: ChartResponse = serde_json::from_slice(body)?;
 
     if let Some(err) = response.chart.error {
         return Err(ReportError::UnexpectedResponse {
